@@ -19,7 +19,7 @@ function drawMouse(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale 
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
-  ctx.fillStyle = "#8C7A68";
+  ctx.fillStyle = "#7DBDE8";
   ctx.beginPath();
   ctx.arc(-30, -26, 24, 0, Math.PI * 2);
   ctx.arc(30, -26, 24, 0, Math.PI * 2);
@@ -29,7 +29,7 @@ function drawMouse(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale 
   ctx.arc(-30, -26, 13, 0, Math.PI * 2);
   ctx.arc(30, -26, 13, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#A08D79";
+  ctx.fillStyle = "#A6D8F5";
   ctx.beginPath();
   ctx.ellipse(0, 4, 40, 36, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -51,7 +51,7 @@ function drawMouse(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale 
   ctx.beginPath();
   ctx.ellipse(0, 10, 6, 5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#8C7A68";
+  ctx.strokeStyle = "#7DBDE8";
   ctx.lineWidth = 2.4;
   ctx.lineCap = "round";
   [-8, 0, 8].forEach((offset) => {

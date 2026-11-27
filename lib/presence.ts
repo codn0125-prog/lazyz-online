@@ -11,7 +11,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabase } from "./data";
-import type { AvatarState, Dir, RemoteAvatar } from "./types";
+import type { AvatarState, Dir, RemoteAvatar, SocialEvent } from "./types";
 import { DESKS, findPath, LOUNGE_SEATS, randomLoungeTile, tileCenter, tileOf } from "./world";
 
 export const PRESENCE_CHANNEL = "lazy-room-online";
@@ -56,6 +56,13 @@ function makeNpcs(): RemoteAvatar[] {
       ty: s.y,
       dir: s.face,
       moving: false,
+      activity: ["💻 노트북", "📖 독서", "✍️ 필기", "📚 공부"][color % 4],
+      lamp: true,
+      sitSince: Date.now() - (12 + color * 9) * 60000,
+      plan: [color % 3, 3] as [number, number],
+      wish: color === 2 ? "포폴 오늘 끝!" : color === 4 ? "꾸준히 하자" : undefined,
+      hat: ["ribbon", "beanie", "headphone", "band", "flower"][color % 5],
+      props: [["mug", "plant"], ["frame"], ["cat", "mug"], ["calendar", "candle"], ["postit"]][color % 5],
     };
   });
   const lounge = LOUNGE_SEATS[0];
@@ -66,6 +73,8 @@ function makeNpcs(): RemoteAvatar[] {
     seatIndex: lounge.index,
     statusBadge: "break",
     todoText: "강의 3개 듣기",
+    activity: "🍪 간식",
+    hat: "beanie",
     color: 5,
     x: lounge.x,
     y: lounge.y,
@@ -82,6 +91,8 @@ function makeNpcs(): RemoteAvatar[] {
     seatIndex: -1,
     statusBadge: "break",
     todoText: "이력서 업데이트",
+    activity: "🚶 자리비움",
+    hat: "band",
     color: 0,
     x: walk.x,
     y: walk.y,
@@ -95,7 +106,13 @@ function makeNpcs(): RemoteAvatar[] {
 
 /* --- 훅 ----------------------------------------------------------------------------- */
 
-export function usePresence(mine: AvatarState | null, demoNpcs: boolean) {
+const NPC_NOTE_REPLIES = [
+  "쪽지 고마워요! 같이 끝까지 가요 💪",
+  "저도 오늘 할 일 다 하고 갈게요 🙌",
+  "물 한 잔 마시고 다시 달려요 🥤",
+];
+
+export function usePresence(mine: AvatarState | null, demoNpcs: boolean, onSocial?: (ev: SocialEvent) => void) {
   const [clientId, setClientId] = useState("");
   const remotesRef = useRef(new Map<string, RemoteAvatar>());
   const [version, setVersion] = useState(0);
@@ -106,11 +123,27 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean) {
   const mineRef = useRef(mine);
   mineRef.current = mine && posRef.current ? { ...mine, ...posRef.current } : mine;
   const lastSent = useRef(0);
+  const onSocialRef = useRef(onSocial);
+  onSocialRef.current = onSocial;
+  const clientIdRef = useRef("");
+
+  /** 받은 인사·쪽지 처리: 보낸 사람 머리 위 이모트 + 나에게 온 것이면 알림 */
+  const receive = useCallback((ev: SocialEvent) => {
+    if (ev.from === clientIdRef.current) return;
+    const r = remotesRef.current.get(ev.from);
+    if (r && ev.kind !== "note") {
+      r.emote = ev.kind === "wave" ? "👋" : ev.kind === "bow" ? "🙇" : "🙆";
+      r.emoteUntil = Date.now() + 3200;
+    }
+    if (ev.to === null || ev.to === clientIdRef.current) onSocialRef.current?.(ev);
+  }, []);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
-    setClientId(getClientId());
+    const id = getClientId();
+    clientIdRef.current = id;
+    setClientId(id);
   }, []);
 
   useEffect(() => {
@@ -153,6 +186,7 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean) {
         r.dir = m.dir;
         r.moving = m.moving;
       });
+      channel.on("broadcast", { event: "social" }, ({ payload }) => receive(payload as SocialEvent));
       channel.subscribe((status) => {
         if (status === "SUBSCRIBED") {
           setConnected(true);
@@ -211,7 +245,9 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean) {
         | { type: "state"; id: string; state: AvatarState }
         | { type: "move"; move: MovePayload }
         | { type: "leave"; id: string }
+        | { type: "social"; ev: SocialEvent }
         | { type: "hello" };
+      if (msg.type === "social") return receive(msg.ev);
       if (msg.type === "state") {
         const prev = remotes.get(msg.id);
         remotes.set(msg.id, {
@@ -262,12 +298,10 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean) {
       bcRef.current = null;
       remotes.clear();
     };
-  }, [clientId, demoNpcs, bump]);
+  }, [clientId, demoNpcs, bump, receive]);
 
   // 상태(자리·뱃지·할 일) 변경 시 Presence 갱신
-  const stateKey = mine
-    ? JSON.stringify([mine.userName, mine.seatIndex, mine.statusBadge, mine.todoText, mine.color])
-    : "";
+  const stateKey = mine ? JSON.stringify({ ...mine, x: 0, y: 0, dir: "" }) : "";
   useEffect(() => {
     if (!clientId) return;
     const channel = channelRef.current;
@@ -305,5 +339,43 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean) {
     [clientId]
   );
 
-  return { clientId, remotesRef, version, connected, sendMove };
+  /** 인사·쪽지 보내기. to = null 이면 방 전체 */
+  const sendSocial = useCallback(
+    (kind: SocialEvent["kind"], to: string | null, text?: string) => {
+      const me = mineRef.current;
+      if (!clientId || !me) return;
+      const ev: SocialEvent = {
+        id: Math.random().toString(36).slice(2, 10),
+        kind,
+        from: clientId,
+        fromName: me.userName,
+        to,
+        text: text?.slice(0, 120),
+        at: Date.now(),
+      };
+      const channel = channelRef.current;
+      if (channel) void channel.send({ type: "broadcast", event: "social", payload: ev });
+      else bcRef.current?.postMessage({ type: "social", ev });
+
+      // 데모: NPC 가 답해 줘요
+      const npcs = [...remotesRef.current.values()].filter((r) => r.npc);
+      const target = to ? npcs.find((n) => n.id === to) : kind !== "note" ? npcs[Math.floor(Math.random() * npcs.length)] : undefined;
+      if (target) {
+        window.setTimeout(() => {
+          receive({
+            id: `${ev.id}-r`,
+            kind: kind === "note" ? "note" : kind === "stretch" ? "wave" : kind,
+            from: target.id,
+            fromName: target.userName,
+            to: clientId,
+            text: kind === "note" ? NPC_NOTE_REPLIES[Math.floor(Math.random() * NPC_NOTE_REPLIES.length)] : undefined,
+            at: Date.now(),
+          });
+        }, 1400);
+      }
+    },
+    [clientId, receive]
+  );
+
+  return { clientId, remotesRef, version, connected, sendMove, sendSocial };
 }

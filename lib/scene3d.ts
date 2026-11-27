@@ -136,21 +136,42 @@ export function floorTexture(th: Theme3D) {
   return t;
 }
 
-/** 창밖 풍경: 낮(숲) / 밤(별·달) */
-export function skyTexture(th: Theme3D) {
+export type Tod = "morning" | "day" | "sunset" | "evening" | "night";
+
+/** "실제 시간"이면 지금 한국 시각으로 시간대를 골라요 */
+export function resolveTod(t?: string): Tod {
+  if (t && t !== "real") return t as Tod;
+  const h = (new Date().getUTCHours() + 9) % 24;
+  if (h >= 5 && h < 8) return "morning";
+  if (h >= 8 && h < 16) return "day";
+  if (h >= 16 && h < 18) return "sunset";
+  if (h >= 18 && h < 20) return "evening";
+  return "night";
+}
+
+/** 시간대별 바깥 빛 세기 */
+export const TOD_LIGHT: Record<Tod, number> = { morning: 1, day: 1.08, sunset: 0.92, evening: 0.8, night: 0.7 };
+
+const SKY: Record<Tod, [string, string, string]> = {
+  morning: ["#BFE3F7", "#FFE9CF", "#FFD8B0"],
+  day: ["#7CC4EE", "#BFE6FA", "#E9F6FF"],
+  sunset: ["#6C7BC0", "#FF9E6E", "#FFD08A"],
+  evening: ["#22285E", "#6A4C8E", "#C77A84"],
+  night: ["#0B1030", "#1D2150", "#33306A"],
+};
+
+/** 창밖 풍경: 시간대별 하늘 · 먼 산 · 나무 (밤엔 별·달·먼 불빛) */
+export function skyTexture(tod: Tod) {
+  const dark = tod === "night" || tod === "evening";
   return canvasTex(1024, 256, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 256);
-    if (th.night) {
-      g.addColorStop(0, "#0B1030");
-      g.addColorStop(1, "#33306A");
-    } else {
-      g.addColorStop(0, "#9FD3E8");
-      g.addColorStop(0.7, "#FFE3B8");
-      g.addColorStop(1, "#FFC98F");
-    }
+    const [a, b2, d] = SKY[tod];
+    g.addColorStop(0, a);
+    g.addColorStop(0.6, b2);
+    g.addColorStop(1, d);
     c.fillStyle = g;
     c.fillRect(0, 0, 1024, 256);
-    if (th.night) {
+    if (tod === "night") {
       for (let i = 0; i < 90; i++) {
         c.fillStyle = `rgba(255,255,240,${0.3 + ((i * 37) % 7) / 10})`;
         c.fillRect((i * 193) % 1024, (i * 71) % 170, 2, 2);
@@ -159,16 +180,28 @@ export function skyTexture(th: Theme3D) {
       c.beginPath();
       c.arc(820, 60, 22, 0, Math.PI * 2);
       c.fill();
+    } else if (tod === "sunset") {
+      c.fillStyle = "rgba(255,226,150,0.95)";
+      c.beginPath();
+      c.arc(300, 175, 34, 0, Math.PI * 2);
+      c.fill();
+    } else if (tod === "day" || tod === "morning") {
+      c.fillStyle = "rgba(255,255,255,0.85)";
+      for (const [x, y] of [[160, 60], [520, 40], [840, 80]]) {
+        c.beginPath();
+        c.ellipse(x, y, 60, 16, 0, 0, Math.PI * 2);
+        c.ellipse(x + 30, y - 10, 34, 14, 0, 0, Math.PI * 2);
+        c.fill();
+      }
     }
-    // 먼 산 + 나무
-    c.fillStyle = th.night ? "#1E2450" : "#8DBF9A";
+    c.fillStyle = dark ? "#1E2450" : tod === "sunset" ? "#7E6A8E" : "#8DBF9A";
     c.beginPath();
     c.moveTo(0, 210);
     for (let x = 0; x <= 1024; x += 64) c.lineTo(x, 175 + Math.sin(x / 90) * 22);
     c.lineTo(1024, 256);
     c.lineTo(0, 256);
     c.fill();
-    c.fillStyle = th.night ? "#141838" : "#4E8A5A";
+    c.fillStyle = dark ? "#141838" : tod === "sunset" ? "#4E3F5E" : "#4E8A5A";
     for (let x = 10; x < 1024; x += 46) {
       const hh = 40 + ((x * 13) % 30);
       c.beginPath();
@@ -177,8 +210,7 @@ export function skyTexture(th: Theme3D) {
       c.lineTo(x + 36, 256);
       c.fill();
     }
-    // 밤: 먼 창문 불빛
-    if (th.night) {
+    if (dark) {
       for (let i = 0; i < 26; i++) {
         c.fillStyle = "rgba(255,210,120,0.85)";
         c.fillRect((i * 151) % 1000, 222 + ((i * 17) % 22), 4, 4);

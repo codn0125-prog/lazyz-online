@@ -58,6 +58,20 @@ export interface AvatarState {
   x: number; // 월드 px
   y: number;
   dir: Dir;
+  /** 지금 하는 일 (예: "📚 공부") */
+  activity?: string;
+  /** 책상 스탠드 켜짐 = 집중 중 */
+  lamp?: boolean;
+  /** 스탠드를 켠 시각 (ms) → 머리 위 "N분" */
+  sitSince?: number;
+  /** 오늘의 계획 [완료, 전체] */
+  plan?: [number, number];
+  /** 오늘의 바람 (창밖 풍등) */
+  wish?: string;
+  /** 모자 키 */
+  hat?: string;
+  /** 책상 소품 키 */
+  props?: string[];
 }
 
 export interface RemoteAvatar extends AvatarState {
@@ -69,6 +83,21 @@ export interface RemoteAvatar extends AvatarState {
   npc?: boolean;
   /** NPC 길찾기 경로 (월드 px) */
   path?: { x: number; y: number }[];
+  /** 잠깐 머리 위에 뜨는 이모트 (👋 인사 · 🙇 꾸벅 · 🙆 기지개) */
+  emote?: string;
+  emoteUntil?: number;
+}
+
+/** 인사 · 쪽지 (실시간 전송만, 저장 안 함) */
+export interface SocialEvent {
+  id: string;
+  kind: "wave" | "bow" | "note" | "stretch";
+  from: string;
+  fromName: string;
+  /** null = 방 전체 */
+  to: string | null;
+  text?: string;
+  at: number;
 }
 
 export type Dir = "down" | "up" | "left" | "right";

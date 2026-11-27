@@ -8,6 +8,9 @@ import { useToast } from "@/components/Toast";
 import { WorldCanvas, type MeAvatar } from "@/components/WorldCanvas";
 import dynamic from "next/dynamic";
 import { Loading3D } from "@/components/World3DLoading";
+import { RoomTabs, type PersonRow } from "@/components/RoomTabs";
+import { fetchRoomNote, loadLife, planFor, saveLife, SOUVENIR_MIN, EMPTY_LIFE, type Life, type RoomNote } from "@/lib/social";
+import type { SocialEvent } from "@/lib/types";
 
 const World3D = dynamic(() => import("@/components/World3D"), {
   ssr: false,
@@ -27,6 +30,7 @@ import {
   isSupabaseConfigured,
   loadMe,
   loadPrefs,
+  DEFAULT_PREFS,
   saveMe,
   savePrefs,
   useNow,
@@ -90,7 +94,7 @@ function WorldView({ mode, ...props }: { mode: Prefs["view"] } & Parameters<type
 export default function RoomPage() {
   const toast = useToast();
   const { now, simulated, setSim } = useNow();
-  const [prefs, setPrefs] = useState<Prefs>({ theme: "forest", sound: "off", volume: 0.5, view: "3d" });
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [profile, setProfile] = useState<MeProfile>({ userName: "", todoText: "", color: 0 });
   const [entered, setEntered] = useState(false);
   const [seatIndex, setSeatIndex] = useState(-1);
@@ -103,6 +107,21 @@ export default function RoomPage() {
   const [hostOpen, setHostOpen] = useState(false);
   const [demoControls, setDemoControls] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
+  /* 작업실 생활 (공부 기록·계획·꾸미기) */
+  const [life, setLifeState] = useState<Life>(EMPTY_LIFE);
+  const setLife = useCallback((l: Life) => {
+    setLifeState(l);
+    saveLife(l);
+  }, []);
+  const [lamp, setLamp] = useState(false);
+  const [sitSince, setSitSince] = useState<number | null>(null);
+  const [myEmote, setMyEmote] = useState<{ e: string; until: number } | null>(null);
+  const [inbox, setInbox] = useState<SocialEvent[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [pickId, setPickId] = useState<string | null>(null);
+  const [dm, setDm] = useState("");
+  const [roomNote, setRoomNote] = useState<RoomNote | null>(null);
+  const [inviter, setInviter] = useState<string | null>(null);
 
   const clock = now ? kst(now) : null;
   const today = clock?.date ?? "";
@@ -117,6 +136,9 @@ export default function RoomPage() {
     setProfile(me);
     setEntered(Boolean(me.userName.trim()));
     setPrefs(loadPrefs());
+    setLifeState(loadLife());
+    const by = new URLSearchParams(window.location.search).get("by");
+    if (by && by !== me.userName) setInviter(by.slice(0, 20));
     setDemoControls(!isSupabaseConfigured || new URLSearchParams(window.location.search).has("demo"));
     fetchActiveRoom()
       .then(async (r) => {
@@ -182,6 +204,9 @@ export default function RoomPage() {
       ? "focus"
       : "break";
 
+  const myPlan = useMemo(() => planFor(life, today).filter((p) => p.text.trim()), [life, today]);
+  const myWish = life.wishDate === today ? life.wish : "";
+
   const mineState: AvatarState | null = useMemo(() => {
     if (!entered || !profile.userName.trim()) return null;
     return {
@@ -193,10 +218,84 @@ export default function RoomPage() {
       x: 0,
       y: 0,
       dir: "up",
+      activity: life.activity,
+      lamp,
+      sitSince: lamp && sitSince ? sitSince : undefined,
+      plan: myPlan.length ? ([myPlan.filter((p) => p.done).length, myPlan.length] as [number, number]) : undefined,
+      wish: myWish || undefined,
+      hat: life.hat,
+      props: life.props,
     };
-  }, [entered, profile.userName, profile.todoText, profile.color, seatIndex, badge, checkin?.todo_text]);
+  }, [entered, profile.userName, profile.todoText, profile.color, seatIndex, badge, checkin?.todo_text, life.activity, lamp, sitSince, myPlan, myWish, life.hat, life.props]);
 
-  const { clientId, remotesRef, version, connected, sendMove } = usePresence(mineState, !isSupabaseConfigured);
+  const onSocial = useCallback(
+    (ev: SocialEvent) => {
+      if (ev.kind === "note") {
+        setInbox((l) => [ev, ...l].slice(0, 50));
+        setUnread((n) => n + 1);
+        toast(`✉️ ${ev.fromName}님 쪽지 · ${ev.text ?? ""}`, "info");
+      } else if (ev.kind === "wave") toast(`👋 ${ev.fromName}님이 ${ev.to ? "나에게" : ""} 손을 흔들었어요`, "info");
+      else if (ev.kind === "bow") toast(`🙇 ${ev.fromName}님이 꾸벅 인사했어요`, "info");
+      else toast(`🙆 ${ev.fromName}님이 기지개를 켜요 · 같이 몸 풀어요`, "info");
+    },
+    [toast]
+  );
+  const { clientId, remotesRef, version, connected, sendMove, sendSocial } = usePresence(mineState, !isSupabaseConfigured, onSocial);
+
+  function social(kind: SocialEvent["kind"], to: string | null, text?: string) {
+    if (!mineState) return;
+    sendSocial(kind, to, text);
+    if (kind !== "note") setMyEmote({ e: kind === "wave" ? "👋" : kind === "bow" ? "🙇" : "🙆", until: Date.now() + 3200 });
+    if (kind === "wave" && !to) toast("방 전체에 손을 흔들었어요 👋", "info");
+    if (kind === "bow" && !to) toast("모두에게 꾸벅 인사했어요 🙇", "info");
+  }
+
+  /* 스탠드: 책상에 앉으면 켜지고, 일어나면 꺼져요 */
+  useEffect(() => {
+    if (seatIndex >= 0 && seatIndex < 100) {
+      setLamp(true);
+      setSitSince(Date.now());
+    } else {
+      setLamp(false);
+      setSitSince(null);
+    }
+  }, [seatIndex]);
+
+  /* 스탠드 켜고 앉은 1분마다 공부 기록 +1 · 20분이면 기념 소품 안내 */
+  const lifeRef = useRef(life);
+  lifeRef.current = life;
+  useEffect(() => {
+    if (!lamp || !today) return;
+    const id = window.setInterval(() => {
+      const l = lifeRef.current;
+      const todayMin = (l.log[today] ?? 0) + 1;
+      const next: Life = { ...l, log: { ...l.log, [today]: todayMin } };
+      if (todayMin >= SOUVENIR_MIN && l.souvenirDate !== today) {
+        next.souvenirDate = today;
+        toast(`🎁 오늘 ${SOUVENIR_MIN}분 앉았어요! 꾸미기에서 새 소품을 확인해 보세요`);
+      }
+      setLife(next);
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [lamp, today, setLife, toast]);
+
+  /* 이모트는 3초 뒤 사라져요 */
+  useEffect(() => {
+    if (!myEmote) return;
+    const id = window.setTimeout(() => setMyEmote(null), Math.max(0, myEmote.until - Date.now()));
+    return () => window.clearTimeout(id);
+  }, [myEmote]);
+
+  /* 입장하면 다른 사람이 남긴 한마디 하나 */
+  useEffect(() => {
+    if (!entered || !profile.userName) return;
+    let alive = true;
+    fetchRoomNote(room?.id ?? null, profile.userName).then((n) => alive && setRoomNote(n));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entered, room?.id]);
 
   // 자리 충돌: 같은 자리에 id 가 더 작은 실제 사용자가 있으면 내가 일어난다
   useEffect(() => {
@@ -212,9 +311,46 @@ export default function RoomPage() {
 
   const onlineCount = remotesRef.current.size + (mineState ? 1 : 0);
 
+  const nowMs = now?.getTime() ?? Date.now();
+  const minutesOf = (since?: number) => (since ? Math.max(0, Math.floor((Date.now() - since) / 60000)) : null);
   const meAvatar: MeAvatar | null = mineState
-    ? { userName: mineState.userName, color: mineState.color, badge, todo: mineState.todoText }
+    ? {
+        userName: mineState.userName,
+        color: mineState.color,
+        badge,
+        todo: mineState.todoText,
+        activity: mineState.activity,
+        minutes: minutesOf(mineState.sitSince),
+        plan: mineState.plan,
+        wish: mineState.wish,
+        hat: mineState.hat,
+        props: mineState.props,
+        emote: myEmote && myEmote.until > nowMs ? myEmote.e : undefined,
+      }
     : null;
+
+  // 이 방 사람들 · 오늘 다 같이 모은 시간
+  const people: PersonRow[] = useMemo(() => {
+    const rows: PersonRow[] = [...remotesRef.current.values()].map((r) => ({
+      id: r.id,
+      name: r.userName,
+      activity: r.activity ?? (r.statusBadge === "focus" ? "📚 공부" : "☕ 휴식"),
+      minutes: minutesOf(r.sitSince),
+      badge: r.statusBadge,
+      isMe: false,
+    }));
+    if (meAvatar) rows.unshift({ id: "me", name: meAvatar.userName, activity: meAvatar.activity ?? "", minutes: meAvatar.minutes ?? null, badge, isMe: true });
+    return rows.sort((a, b) => Number(b.isMe) - Number(a.isMe) || (b.minutes ?? -1) - (a.minutes ?? -1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, nowMs, meAvatar?.userName, meAvatar?.minutes, meAvatar?.activity, badge]);
+  const roomMinutes = people.reduce((a, p) => a + (p.minutes ?? 0), 0);
+  const wishes = useMemo(() => {
+    const w = [...remotesRef.current.values()].map((r) => r.wish).filter(Boolean) as string[];
+    if (myWish) w.unshift(myWish);
+    return w;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, myWish]);
+  const picked = pickId ? remotesRef.current.get(pickId) ?? null : null;
 
   /* 액션 */
   function enter() {
@@ -307,6 +443,22 @@ export default function RoomPage() {
               ☕ 휴식 시간이에요 · 무료 Meet 60분 제한 때문에 끊겼다면 위 버튼으로 <b>재입장</b>해 주세요.
             </p>
           )}
+          {inviter && (
+            <p className="mb-2 flex items-center gap-2 rounded-xl bg-[#DFF1FB] px-3 py-2 text-[12.5px] font-bold text-ink">
+              💌 {inviter}님이 같이 앉자고 불렀어요 · 지금 {onlineCount}명 같이 있어요
+              <button type="button" className="ml-auto text-sub" onClick={() => setInviter(null)} aria-label="닫기">
+                ✕
+              </button>
+            </p>
+          )}
+          {roomNote && entered && (
+            <p className="mb-2 flex items-center gap-2 rounded-xl bg-[#FFF1C9] px-3 py-2 text-[12.5px] font-semibold text-ink">
+              ✍️ 누군가 남긴 한마디 · “{roomNote.text}”
+              <button type="button" className="ml-auto text-sub" onClick={() => setRoomNote(null)} aria-label="닫기">
+                ✕
+              </button>
+            </p>
+          )}
           <div className="mb-2 flex items-center justify-end gap-1 text-[11.5px] font-bold">
             <span className="mr-1 text-sub">맵 보기</span>
             {(["3d", "2d"] as const).map((v) => (
@@ -344,6 +496,47 @@ export default function RoomPage() {
               nameRef.current?.focus();
             }}
             onInfo={(m) => toast(m, "info")}
+            onPickAvatar={(id) => setPickId(id)}
+            online={onlineCount}
+            topInfo={`${room?.title ?? "작업실"} · 지금 ${onlineCount}명 · ${phaseNow?.phase.label ?? ""}`}
+            tod={prefs.tod}
+            weather={prefs.weather}
+            powerSave={prefs.powerSave}
+            wishes={wishes}
+            lamp={lamp}
+          />
+          <RoomTabs
+            me={meAvatar ? { userName: meAvatar.userName, color: profile.color } : null}
+            roomTitle={room?.title ?? "게으른즈 온라인"}
+            roomId={room?.id ?? null}
+            today={today}
+            life={life}
+            setLife={setLife}
+            onColor={(c) => setProfile((p) => ({ ...p, color: c }))}
+            atDesk={seatIndex >= 0 && seatIndex < 100}
+            lamp={lamp}
+            onLamp={(on) => {
+              setLamp(on);
+              setSitSince(on ? Date.now() : null);
+              toast(on ? "💡 스탠드를 켰어요 · 집중 시작!" : "스탠드를 껐어요 · 잠깐 쉬어요", "info");
+            }}
+            people={people}
+            roomMinutes={roomMinutes}
+            onPick={(id) => (id === "me" ? null : setPickId(id))}
+            onSocialAll={(k) => social(k, null)}
+            inbox={inbox}
+            unread={unread}
+            onReadInbox={() => setUnread(0)}
+            roomNote={roomNote}
+            prefs={prefs}
+            onPrefs={changePrefs}
+            phaseEndLabel={phaseNow?.phase.label ?? ""}
+            phaseEndSec={phaseNow && phaseNow.phase.key !== "after" ? phaseNow.remainSec : null}
+            toast={toast}
+            onNeedName={() => {
+              toast("오른쪽에 닉네임을 적고 입장해 주세요", "info");
+              nameRef.current?.focus();
+            }}
           />
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11.5px] font-semibold text-sub">
             <span>✏️ 자습존 책상 = 🔥 집중중 (교시 중)</span>
@@ -554,6 +747,58 @@ export default function RoomPage() {
       </main>
 
       {/* 규칙·랭킹 보드 */}
+      <Modal open={!!pickId} onClose={() => { setPickId(null); setDm(""); }} title={picked ? `🐭 ${picked.userName}` : "자리를 떠났어요"}>
+        {picked ? (
+          <div>
+            <p className="text-[13px] font-semibold text-sub">
+              {picked.activity ?? "📚 공부"}
+              {picked.sitSince ? ` · ${minutesOf(picked.sitSince)}분째` : ""}
+              {picked.plan ? ` · 📝 계획 ${picked.plan[0]}/${picked.plan[1]}` : ""}
+            </p>
+            {picked.todoText && <p className="mt-1 rounded-xl bg-white px-3 py-2 text-[13px] font-semibold">💭 {picked.todoText}</p>}
+            {picked.wish && <p className="mt-1 text-[12.5px] font-semibold text-sub">🏮 오늘의 바람 · {picked.wish}</p>}
+            {!mineState ? (
+              <p className="mt-3 text-[12.5px] font-bold text-sub">입장하면 인사와 쪽지를 보낼 수 있어요.</p>
+            ) : (
+              <>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  <button type="button" className="btn btn-soft h-9 px-3 text-[12.5px]" onClick={() => { social("wave", picked.id); toast(`${picked.userName}님에게 손을 흔들었어요 👋`, "info"); }}>
+                    👋 손 흔들기
+                  </button>
+                  <button type="button" className="btn btn-soft h-9 px-3 text-[12.5px]" onClick={() => { social("bow", picked.id); toast(`${picked.userName}님에게 꾸벅 🙇`, "info"); }}>
+                    🙇 꾸벅
+                  </button>
+                </div>
+                <form
+                  className="mt-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!dm.trim()) return;
+                    social("note", picked.id, dm.trim());
+                    toast(`${picked.userName}님에게 쪽지를 보냈어요 ✉️`);
+                    setDm("");
+                    setPickId(null);
+                  }}
+                >
+                  <textarea
+                    value={dm}
+                    onChange={(e) => setDm(e.target.value)}
+                    maxLength={120}
+                    rows={3}
+                    placeholder="응원 한마디나 쪽지를 적어요 (120자) · 이 사람에게만 보여요"
+                    className="field w-full resize-none py-2 text-[13px]"
+                  />
+                  <button className="btn btn-primary mt-2 h-10 w-full text-[13px]">✉️ 쪽지 보내기</button>
+                  <p className="mt-1.5 text-[10.5px] font-semibold text-sub">쪽지는 저장되지 않고, 지금 접속해 있는 사람에게만 실시간으로 전해져요.</p>
+                </form>
+              </>
+            )}
+          </div>
+        ) : (
+          <p className="text-[13px] font-semibold text-sub">이 사람은 방을 나갔어요.</p>
+        )}
+      </Modal>
+
       <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title="📋 규칙 · 랭킹 보드">
         <h3 className="text-[13px] font-extrabold">오늘 일찍 온 순서</h3>
         {ranking.length === 0 ? (

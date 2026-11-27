@@ -219,3 +219,21 @@ where not exists (select 1 from public.lazy_rooms where is_active);
 insert into public.lazy_admin (id, pin_hash)
 values (1, crypt('1234', gen_salt('bf')))
 on conflict (id) do update set pin_hash = excluded.pin_hash;
+
+-- ---------------------------------------------------------------------------------
+-- 다음 사람에게 한마디 (하루 1개는 앱에서 안내, 60자 제한은 DB에서)
+-- ---------------------------------------------------------------------------------
+create table if not exists public.lazy_notes (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid references public.lazy_rooms(id) on delete cascade,
+  user_name text not null check (char_length(user_name) between 1 and 20),
+  text text not null check (char_length(text) between 1 and 60),
+  created_at timestamptz not null default now()
+);
+create index if not exists lazy_notes_room_idx on public.lazy_notes (room_id, created_at desc);
+alter table public.lazy_notes enable row level security;
+drop policy if exists "lazy_notes read" on public.lazy_notes;
+create policy "lazy_notes read" on public.lazy_notes for select to anon, authenticated using (true);
+drop policy if exists "lazy_notes write" on public.lazy_notes;
+create policy "lazy_notes write" on public.lazy_notes for insert to anon, authenticated with check (true);
+grant select, insert on public.lazy_notes to anon, authenticated;

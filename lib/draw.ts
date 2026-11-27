@@ -123,12 +123,12 @@ export const THEMES: Record<ThemeKey, Palette> = {
 };
 
 export const AVATAR_COLORS = [
-  { body: "#A08D79", ear: "#F3C7BE" }, // 갈색 쥐
-  { body: "#B9B4AE", ear: "#F3C7BE" }, // 회색 쥐
-  { body: "#E8C27A", ear: "#F6D8C8" }, // 노란 햄찌
-  { body: "#F2EDE4", ear: "#F3B9C4" }, // 흰 쥐
-  { body: "#C98B5E", ear: "#F2C2A8" }, // 주황 다람쥐
-  { body: "#8E9CC2", ear: "#F3C7D6" }, // 하늘 쥐
+  { name: "시골쥐 하늘", body: "#A6D8F5", ear: "#F7C3CF" },
+  { name: "진하늘", body: "#7DBDE8", ear: "#F7C3CF" },
+  { name: "솜사탕", body: "#F3C9DA", ear: "#FFF0F4" },
+  { name: "노랑 햄찌", body: "#F2D28A", ear: "#F6D8C8" },
+  { name: "눈송이", body: "#F4F1EA", ear: "#F3B9C4" },
+  { name: "민트", body: "#A9DEC9", ear: "#F7C3CF" },
 ];
 
 function rect(ctx: CanvasRenderingContext2D, c: string, x: number, y: number, w: number, h: number) {
@@ -381,8 +381,8 @@ export function drawAvatar(
   // 꼬리
   if (dir === "up" || dir === "left" || dir === "right") {
     const tx = dir === "left" ? X + 5 : dir === "right" ? X - 6 : X;
-    rect(ctx, "#E0A9A0", tx, Y - 4, 1, 4);
-    rect(ctx, "#E0A9A0", tx + (dir === "left" ? 1 : -1), Y - 6, 1, 2);
+    rect(ctx, c.ear, tx - 1, Y - 5, 2, 2);
+    rect(ctx, c.ear, tx + (dir === "left" ? 1 : -1), Y - 7, 2, 2);
   }
   // 발
   if (!seated) {

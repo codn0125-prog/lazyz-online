@@ -112,18 +112,18 @@ export function WorldCanvas(props: WorldProps) {
         y: d.desk.y * TILE + 14,
         draw: () => drawDesk(ctx, theme, i, !!occupied.get(i), me ? P.seatIndex === i : false, t),
       }));
-      type Lbl = { x: number; y: number; name: string; badge: StatusBadge; todo: string; isMe: boolean; atDesk: boolean };
+      type Lbl = { x: number; y: number; name: string; badge: StatusBadge; todo: string; isMe: boolean; atDesk: boolean; emote?: string };
       const labels: Lbl[] = [];
       for (const r of P.remotesRef.current.values()) {
         items.push({
           y: r.y,
           draw: () => drawAvatar(ctx, r.x, r.y, r.color, r.dir, r.moving || Math.hypot(r.tx - r.x, r.ty - r.y) > 1, r.seatIndex >= 0, t),
         });
-        labels.push({ x: r.x, y: r.y, name: r.userName, badge: r.statusBadge, todo: r.todoText, isMe: false, atDesk: r.seatIndex >= 0 && r.seatIndex < 100 });
+        labels.push({ x: r.x, y: r.y, name: r.userName, badge: r.statusBadge, todo: r.todoText, isMe: false, atDesk: r.seatIndex >= 0 && r.seatIndex < 100, emote: r.emoteUntil && r.emoteUntil > Date.now() ? r.emote : undefined });
       }
       if (me) {
         items.push({ y: p.y + 0.1, draw: () => drawAvatar(ctx, p.x, p.y, me.color, p.dir, moving, P.seatIndex >= 0, t) });
-        labels.push({ x: p.x, y: p.y, name: me.userName, badge: me.badge, todo: me.todo, isMe: true, atDesk: P.seatIndex >= 0 && P.seatIndex < 100 });
+        labels.push({ x: p.x, y: p.y, name: me.userName, badge: me.badge, todo: me.todo, isMe: true, atDesk: P.seatIndex >= 0 && P.seatIndex < 100, emote: me.emote });
       }
       items.sort((a, b) => a.y - b.y);
       items.forEach((it) => it.draw());
@@ -159,6 +159,12 @@ export function WorldCanvas(props: WorldProps) {
             hover.current && Math.abs(hover.current.x - l.x) < 16 && hover.current.y < l.y + 4 && hover.current.y > l.y - 40;
           const compact = l.atDesk && !hovered && deskGap < 150;
           drawLabels(ctx, theme, sx, headY - v.camY * S, l.name, l.badge, l.todo, l.isMe, true, compact, deskGap);
+          if (l.emote) {
+            ctx.font = "22px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(l.emote, sx + 18, headY - v.camY * S + 6 - Math.abs(Math.sin(performance.now() / 160)) * 5);
+            ctx.textAlign = "left";
+          }
         });
 
       raf = requestAnimationFrame(frame);
@@ -182,6 +188,12 @@ export function WorldCanvas(props: WorldProps) {
     if (hitTest(board, w.x, w.y)) return P.onOpenBoard();
     const podium = { x: PODIUM.x * TILE - 6, y: PODIUM.y * TILE - 14, w: PODIUM.w * TILE + 12, h: PODIUM.h * TILE + 16 };
     if (hitTest(podium, w.x, w.y)) return P.onOpenHost();
+    // 다른 사람 아바타
+    if (P.onPickAvatar) {
+      for (const r of P.remotesRef.current.values()) {
+        if (Math.abs(w.x - r.x) < 9 && w.y < r.y + 3 && w.y > r.y - 28) return P.onPickAvatar(r.id);
+      }
+    }
     const seat = ALL_SEATS.find((s) => hitTest(s.hit, w.x, w.y));
     if (seat) return actions.current.trySit(seat);
     if (!P.me) return P.onNeedName();
@@ -221,6 +233,9 @@ export function WorldCanvas(props: WorldProps) {
         onSit={() => near && actions.current.trySit(near)}
         onStand={() => actions.current.standUp()}
         onNeedName={props.onNeedName}
+        onAutoSit={() => actions.current.autoSit()}
+        online={props.online}
+        topInfo={props.topInfo}
       />
     </div>
   );

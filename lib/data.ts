@@ -76,8 +76,22 @@ export interface Prefs {
   volume: number;
   /** 맵 보기: 3D(기본) 또는 가벼운 2D */
   view: "3d" | "2d";
+  /** 3D 창밖 시간대 */
+  tod: "real" | "morning" | "day" | "sunset" | "evening" | "night";
+  /** 3D 날씨 */
+  weather: "clear" | "rain" | "snow";
+  /** 절전 모드: 3D 해상도·그림자·조명 줄이기 */
+  powerSave: boolean;
 }
-const DEFAULT_PREFS: Prefs = { theme: "forest", sound: "off", volume: 0.5, view: "3d" };
+export const DEFAULT_PREFS: Prefs = {
+  theme: "forest",
+  sound: "off",
+  volume: 0.5,
+  view: "3d",
+  tod: "real",
+  weather: "clear",
+  powerSave: false,
+};
 export function loadPrefs(): Prefs {
   return { ...DEFAULT_PREFS, ...readLs<Partial<Prefs>>(LS.prefs, {}) };
 }

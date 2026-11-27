@@ -21,6 +21,15 @@ export interface MeAvatar {
   color: number;
   badge: StatusBadge;
   todo: string;
+  activity?: string;
+  /** 스탠드 켜고 앉은 분 (null = 꺼짐) */
+  minutes?: number | null;
+  plan?: [number, number];
+  wish?: string;
+  hat?: string;
+  props?: string[];
+  /** 지금 머리 위에 뜬 이모트 */
+  emote?: string;
 }
 
 export interface WorldProps {
@@ -34,6 +43,20 @@ export interface WorldProps {
   onOpenHost: () => void;
   onNeedName: () => void;
   onInfo: (msg: string) => void;
+  /** 다른 사람 아바타를 눌렀을 때 */
+  onPickAvatar?: (id: string) => void;
+  /** 접속 인원 (빈자리 앉기 버튼 문구) */
+  online?: number;
+  /** 지금 교시 안내 (맵 왼쪽 위 알약) */
+  topInfo?: string;
+  /** 3D 분위기 · 절전 */
+  tod?: "real" | "morning" | "day" | "sunset" | "evening" | "night";
+  weather?: "clear" | "rain" | "snow";
+  powerSave?: boolean;
+  /** 이 방 사람들이 띄운 풍등 (내 것 포함) */
+  wishes?: string[];
+  /** 내 스탠드 */
+  lamp?: boolean;
 }
 
 export const SPEED = 92; // px/s
@@ -129,8 +152,26 @@ export function useWorldController(props: WorldProps) {
     else walkTo(seat.approach.tx, seat.approach.ty, seat.index);
   }
 
-  const actions = useRef({ trySit, standUp, walkTo, occupiedBy });
-  actions.current = { trySit, standUp, walkTo, occupiedBy };
+  /** 가장 가까운 빈 책상으로 걸어가 앉기 */
+  function autoSit() {
+    if (!propsRef.current.me) return propsRef.current.onNeedName();
+    const p = pos.current;
+    let best: Seat | null = null;
+    let bd = Infinity;
+    for (const s of ALL_SEATS) {
+      if (s.kind !== "desk" || occupiedBy(s.index)) continue;
+      const d = Math.hypot(s.x - p.x, s.y - p.y);
+      if (d < bd) {
+        bd = d;
+        best = s;
+      }
+    }
+    if (!best) return propsRef.current.onInfo("빈 책상이 없어요. 라운지에서 잠깐 쉬어 가요 ☕");
+    trySit(best);
+  }
+
+  const actions = useRef({ trySit, standUp, walkTo, occupiedBy, autoSit });
+  actions.current = { trySit, standUp, walkTo, occupiedBy, autoSit };
 
   /* --- 키보드 --- */
   useEffect(() => {

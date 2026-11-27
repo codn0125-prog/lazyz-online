@@ -46,6 +46,7 @@ import {
   type Theme3D,
 } from "@/lib/scene3d";
 import { WorldHud } from "./WorldHud";
+import { resolveTod, TOD_LIGHT, type Tod } from "@/lib/scene3d";
 import { Loading3D } from "./World3DLoading";
 import { cn } from "@/lib/utils";
 
@@ -96,15 +97,15 @@ export default function World3D(props: WorldProps) {
       style={{ height: h, background: THEMES_3D[props.theme].bg }}
     >
       <Canvas
-        shadows={!mobile}
-        dpr={[1, mobile ? 1.5 : 1.75]}
+        shadows={!mobile && !props.powerSave}
+        dpr={props.powerSave ? [0.75, 1] : [1, mobile ? 1.5 : 1.75]}
         camera={{ fov: 42, near: 0.1, far: 120, position: [0, 18, 22] }}
-        gl={{ antialias: !mobile, powerPreference: "high-performance" }}
+        gl={{ antialias: !mobile && !props.powerSave, powerPreference: props.powerSave ? "low-power" : "high-performance" }}
         onCreated={() => setTimeout(() => setReady(true), 250)}
         aria-label="게으른즈 3D 작업실. 방향키나 WASD로 걷고, 빈 책상을 눌러 앉아요."
         role="application"
       >
-        <Scene ctl={ctl} mobile={mobile} zoom={zoom} labelEls={labelEls} onLabels={setLabels} onHover={setHovered} />
+        <Scene ctl={ctl} mobile={mobile || !!props.powerSave} zoom={zoom} labelEls={labelEls} onLabels={setLabels} onHover={setHovered} />
       </Canvas>
 
       {/* 머리 위 라벨 (HTML 오버레이: 글씨가 선명하게) */}
@@ -149,6 +150,9 @@ export default function World3D(props: WorldProps) {
         onSit={() => near && actions.current.trySit(near)}
         onStand={() => actions.current.standUp()}
         onNeedName={props.onNeedName}
+        onAutoSit={() => actions.current.autoSit()}
+        online={props.online}
+        topInfo={props.topInfo}
       />
 
       {!ready && <Loading3D />}
@@ -165,6 +169,11 @@ interface LabelData {
   todo: string;
   isMe: boolean;
   compact: boolean;
+  activity?: string;
+  minutes?: number | null;
+  plan?: [number, number];
+  wish?: boolean;
+  emote?: string;
 }
 
 function Scene({
@@ -202,7 +211,11 @@ function Scene({
     ctl.stepRef.current(dt);
 
     let key = "";
-    for (const [id, r] of props.remotesRef.current) key += `${id}|${r.userName}|${r.color}|${r.statusBadge}|${r.todoText}|${r.seatIndex >= 0 ? (r.seatIndex >= 100 ? "L" : "D") : "-"};`;
+    const minute = Math.floor(Date.now() / 60000);
+    for (const [id, r] of props.remotesRef.current) {
+      const emo = r.emoteUntil && r.emoteUntil > Date.now() ? r.emote : "";
+      key += `${id}|${r.userName}|${r.color}|${r.statusBadge}|${r.todoText}|${r.seatIndex}|${r.activity ?? ""}|${r.lamp ? 1 : 0}|${r.sitSince ? minute : ""}|${r.plan?.join("/") ?? ""}|${r.wish ?? ""}|${r.hat ?? ""}|${(r.props ?? []).join(",")}|${emo};`;
+    }
     if (key !== remoteKey) setRemoteKey(key);
 
     // 카메라: 내 아바타 뒤쪽 위에서 비스듬히
@@ -214,9 +227,9 @@ function Scene({
     const aspect = state.size.width / state.size.height;
     const base = hasMe ? (aspect < 1 ? 12.5 : 9.5) : aspect < 1 ? 34 : 24;
     const d = base * zoom.current;
-    const want = new THREE.Vector3(camTarget.current.x, d * 0.62, camTarget.current.z + d * 0.86);
+    const want = new THREE.Vector3(camTarget.current.x, d * (hasMe ? 0.5 : 0.62), camTarget.current.z + d * (hasMe ? 0.95 : 0.86));
     camera.position.lerp(want, Math.min(1, dt * 3.5));
-    camera.lookAt(camTarget.current.x, 0.7, camTarget.current.z - (hasMe ? 1.7 : 1));
+    camera.lookAt(camTarget.current.x, hasMe ? 1.1 : 0.7, camTarget.current.z - (hasMe ? 3 : 1));
 
     // 이동 목표 표시
     const g = goalRef.current;
@@ -254,13 +267,24 @@ function Scene({
     () => remoteKey.split(";").filter(Boolean).map((s) => s.split("|")[0]),
     [remoteKey]
   );
-  const occupied = useMemo(() => {
-    const set = new Set<number>();
-    for (const r of P.remotesRef.current.values()) if (r.seatIndex >= 0) set.add(r.seatIndex);
-    if (P.me && P.seatIndex >= 0) set.add(P.seatIndex);
-    return set;
+  const { occupied, lit, seatProps } = useMemo(() => {
+    const occupied = new Set<number>();
+    const lit = new Set<number>();
+    const seatProps = new Map<number, string[]>();
+    for (const r of P.remotesRef.current.values()) {
+      if (r.seatIndex < 0) continue;
+      occupied.add(r.seatIndex);
+      if (r.lamp) lit.add(r.seatIndex);
+      if (r.props?.length) seatProps.set(r.seatIndex, r.props);
+    }
+    if (P.me && P.seatIndex >= 0) {
+      occupied.add(P.seatIndex);
+      if (P.lamp) lit.add(P.seatIndex);
+      if (P.me.props?.length) seatProps.set(P.seatIndex, P.me.props);
+    }
+    return { occupied, lit, seatProps };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remoteKey, P.seatIndex, P.me]);
+  }, [remoteKey, P.seatIndex, P.me?.props?.join(","), P.lamp, !!P.me]);
 
   // 개발 모드에서만: 브라우저 테스트용으로 카메라 노출
   useEffect(() => {
@@ -274,12 +298,37 @@ function Scene({
       const r = P.remotesRef.current.get(id);
       if (!r) continue;
       const atDesk = r.seatIndex >= 0 && r.seatIndex < 100;
-      list.push({ id, name: r.userName, badge: r.statusBadge, todo: r.todoText, isMe: false, compact: atDesk || mobile });
+      list.push({
+        id,
+        name: r.userName,
+        badge: r.statusBadge,
+        todo: r.todoText,
+        isMe: false,
+        compact: atDesk || mobile,
+        activity: r.activity,
+        minutes: r.sitSince ? Math.floor((Date.now() - r.sitSince) / 60000) : null,
+        plan: r.plan,
+        wish: !!r.wish,
+        emote: r.emoteUntil && r.emoteUntil > Date.now() ? r.emote : undefined,
+      });
     }
-    if (me) list.push({ id: "me", name: me.userName, badge: me.badge, todo: me.todo, isMe: true, compact: false });
+    if (me)
+      list.push({
+        id: "me",
+        name: me.userName,
+        badge: me.badge,
+        todo: me.todo,
+        isMe: true,
+        compact: false,
+        activity: me.activity,
+        minutes: me.minutes,
+        plan: me.plan,
+        wish: !!me.wish,
+        emote: me.emote,
+      });
     onLabels(list);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remoteKey, me?.userName, me?.badge, me?.todo, mobile]);
+  }, [remoteKey, me?.userName, me?.badge, me?.todo, me?.activity, me?.minutes, me?.plan?.join("/"), me?.wish, me?.emote, mobile]);
 
   const setCursor = (c: string) => (gl.domElement.style.cursor = c);
   const hoverOn = (e: ThreeEvent<PointerEvent>) => {
@@ -306,11 +355,11 @@ function Scene({
     <>
       <color attach="background" args={[th.bg]} />
       <fog attach="fog" args={[th.fog, 30, 70]} />
-      <hemisphereLight args={[th.hemiSky, th.hemiGround, th.hemi]} />
+      <hemisphereLight args={[th.hemiSky, th.hemiGround, th.hemi * TOD_LIGHT[resolveTod(P.tod)]]} />
       <ambientLight color={th.hemiSky} intensity={th.night ? 0.55 : 0.35} />
       <directionalLight
         position={[-10, 22, 14]}
-        intensity={th.sunI}
+        intensity={th.sunI * TOD_LIGHT[resolveTod(P.tod)]}
         color={th.sun}
         castShadow={!mobile}
         shadow-mapSize={[1024, 1024]}
@@ -325,18 +374,21 @@ function Scene({
         <PendantLamp key={x} x={x} z={i === 3 ? -1.5 : 0.5} th={th} light={!mobile || i % 2 === 0} />
       ))}
 
-      <Room th={th} onFloor={onFloor} />
+      <Room th={th} onFloor={onFloor} tod={resolveTod(P.tod)} />
+      <Lanterns wishes={P.wishes ?? []} />
+      {P.weather && P.weather !== "clear" && <Weather kind={P.weather} mobile={mobile} />}
       <Stage th={th} onPodium={ctl.propsRef.current.onOpenHost} hoverOn={hoverOn} hoverOff={hoverOff} />
       <Board th={th} onClick={() => ctl.propsRef.current.onOpenBoard()} hoverOn={hoverOn} hoverOff={hoverOff} />
       <TeaBar th={th} />
       <Lounge th={th} onSeat={onSeat} hoverOn={hoverOn} hoverOff={hoverOff} />
-      <LongTable th={th} occupied={occupied} mobile={mobile} />
+      <LongTable th={th} occupied={lit} mobile={mobile} />
       {DESKS.map((d) => (
         <SeatSet
           key={d.index}
           desk={d}
           th={th}
           occupied={occupied.has(d.index)}
+          props={seatProps.get(d.index)}
           mine={!!P.me && P.seatIndex === d.index}
           onClick={onSeat(d)}
           hoverOn={hoverOn}
@@ -361,7 +413,16 @@ function Scene({
 
       {/* 아바타 */}
       {remoteIds.map((id) => (
-        <RemoteMouse key={id} id={id} remotesRef={P.remotesRef} groupRef={registerGroup(id)} onHover={onHover} />
+        <RemoteMouse
+          key={id}
+          id={id}
+          remotesRef={P.remotesRef}
+          groupRef={registerGroup(id)}
+          onHover={onHover}
+          onPick={() => ctl.propsRef.current.onPickAvatar?.(id)}
+          hoverOn={hoverOn}
+          hoverOff={hoverOff}
+        />
       ))}
       {P.me && <MyMouse ctl={ctl} groupRef={registerGroup("me")} />}
     </>
@@ -405,9 +466,17 @@ function boxOf(r: Rect, y: number, h: number) {
   return { x: c.x, z: c.z, w: r.w, d: r.h, y, h };
 }
 
-const Room = memo(function Room({ th, onFloor }: { th: Theme3D; onFloor: (e: ThreeEvent<MouseEvent>) => void }) {
+const Room = memo(function Room({
+  th,
+  onFloor,
+  tod,
+}: {
+  th: Theme3D;
+  onFloor: (e: ThreeEvent<MouseEvent>) => void;
+  tod: Tod;
+}) {
   const floorTex = useMemo(() => floorTexture(th), [th]);
-  const sky = useMemo(() => skyTexture(th), [th]);
+  const sky = useMemo(() => skyTexture(tod), [tod]);
   useEffect(() => () => {
     floorTex.dispose();
     sky.dispose();
@@ -552,6 +621,7 @@ const SeatSet = memo(function SeatSet({
   th,
   occupied,
   mine,
+  props: deskProps,
   onClick,
   hoverOn,
   hoverOff,
@@ -560,6 +630,7 @@ const SeatSet = memo(function SeatSet({
   th: Theme3D;
   occupied: boolean;
   mine: boolean;
+  props?: string[];
   onClick: (e: ThreeEvent<MouseEvent>) => void;
 } & Hover) {
   const sx = toX(desk.x);
@@ -587,7 +658,13 @@ const SeatSet = memo(function SeatSet({
           />
         </mesh>
       </group>
-      {occupied && (
+      {occupied &&
+        deskProps?.slice(0, 3).map((k, i) => (
+          <group key={k} position={[sx + [-0.62, 0.45, 0.72][i], DESK_H, lapZ + s * [0.0, -0.12, 0.08][i]]} rotation-y={s > 0 ? 0 : Math.PI}>
+            <DeskProp kind={k} />
+          </group>
+        ))}
+      {occupied && !deskProps?.length && (
         <mesh position={[sx + 0.42, DESK_H + 0.08, lapZ + s * 0.05]} castShadow>
           <cylinderGeometry args={[0.06, 0.05, 0.16, 10]} />
           <meshStandardMaterial color={desk.index % 3 ? "#7FC8C0" : "#F2B26B"} />
@@ -789,7 +866,7 @@ function Plant({ x, z, th }: { x: number; z: number; th: Theme3D }) {
 
 /* --- 아바타 (로우폴리 쥐) ---------------------------------------------------------- */
 
-function MouseBody({ color }: { color: number }) {
+function MouseBody({ color, hat }: { color: number; hat?: string }) {
   const c = AVATAR_COLORS[((color % AVATAR_COLORS.length) + AVATAR_COLORS.length) % AVATAR_COLORS.length];
   return (
     <group>
@@ -838,11 +915,20 @@ function MouseBody({ color }: { color: number }) {
           <meshBasicMaterial color="#F6A9A9" transparent opacity={0.8} />
         </mesh>
       ))}
-      {/* 꼬리 */}
-      <mesh position={[0, 0.2, -0.32]} rotation-x={0.6}>
-        <torusGeometry args={[0.14, 0.022, 6, 14, Math.PI * 1.2]} />
+      {/* 꼬리: 짧고 동그랗게 말린 꼬리 + 방울 */}
+      <mesh position={[0, 0.16, -0.3]} scale={[0.05, 0.05, 0.07]}>
+        <sphereGeometry args={[1, 8, 6]} />
         <meshStandardMaterial color={c.ear} />
       </mesh>
+      <mesh position={[0, 0.22, -0.36]} scale={[0.045, 0.06, 0.045]}>
+        <sphereGeometry args={[1, 8, 6]} />
+        <meshStandardMaterial color={c.ear} />
+      </mesh>
+      <mesh position={[0, 0.3, -0.35]}>
+        <sphereGeometry args={[0.06, 10, 8]} />
+        <meshStandardMaterial color={c.ear} />
+      </mesh>
+      {hat && hat !== "none" && <Hat kind={hat} />}
       {/* 발 */}
       {[-1, 1].map((s) => (
         <mesh key={`f${s}`} position={[s * 0.12, 0.04, 0.08]} scale={[0.08, 0.04, 0.11]}>
@@ -860,29 +946,38 @@ function Label({
   todo,
   isMe,
   compact,
-}: {
-  name: string;
-  badge: StatusBadge;
-  todo: string;
-  isMe: boolean;
-  compact: boolean;
-}) {
+  activity,
+  minutes,
+  plan,
+  wish,
+  emote,
+}: Omit<LabelData, "id">) {
   return (
     <div className="pointer-events-none flex select-none flex-col items-center gap-0.5 whitespace-nowrap">
+      {emote && <span className="animate-bounce text-[26px] leading-none drop-shadow">{emote}</span>}
       {todo && !compact && (
-        <span className="max-w-[150px] truncate rounded-lg bg-white/95 px-2 py-0.5 text-[10.5px] font-semibold text-ink shadow">
+        <span className="max-w-[160px] truncate rounded-lg bg-white/95 px-2 py-0.5 text-[10.5px] font-semibold text-ink shadow">
           💭 {todo}
         </span>
       )}
       <span
         className={cn(
           "flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold shadow",
-          isMe ? "bg-carrot text-white" : "bg-[#1E1A16]/85 text-white"
+          isMe ? "bg-carrot text-white" : "bg-[#1E1A16]/80 text-white"
         )}
       >
-        {isMe && <span className="rounded-full bg-white px-1 text-[9.5px] text-carrot">나</span>}
+        {isMe ? (
+          <span className="rounded-full bg-white px-1 text-[9.5px] text-carrot">나</span>
+        ) : (
+          <span className={cn("h-1.5 w-1.5 rounded-full", badge === "focus" ? "bg-[#5BD48A]" : badge === "done" ? "bg-[#FFB27A]" : "bg-butter")} />
+        )}
+        {plan && <span className="font-bold opacity-90">📝{plan[0]}/{plan[1]}</span>}
+        {wish && <span>🏮</span>}
         {name}
-        <span className="font-bold opacity-85">· {BADGE_LABEL[badge]}</span>
+        <span className="max-w-[110px] truncate font-bold opacity-85">
+          · {activity || BADGE_LABEL[badge]}
+          {minutes !== null && minutes !== undefined ? ` · ${minutes}분` : ""}
+        </span>
       </span>
     </div>
   );
@@ -890,13 +985,29 @@ function Label({
 
 function useMouseAnim() {
   const yaw = useRef(0);
-  return (g: THREE.Group, t: number, dt: number, x: number, z: number, dir: Dir, moving: boolean, seated: boolean) => {
+  return (
+    g: THREE.Group,
+    t: number,
+    dt: number,
+    x: number,
+    z: number,
+    dir: Dir,
+    moving: boolean,
+    seated: boolean,
+    emote?: string
+  ) => {
     yaw.current = lerpAngle(yaw.current, DIR_YAW[dir], Math.min(1, dt * 12));
     g.rotation.y = yaw.current;
-    const bob = moving ? Math.abs(Math.sin(t * 12)) * 0.07 : seated ? 0 : Math.sin(t * 2) * 0.01;
+    let bob = moving ? Math.abs(Math.sin(t * 12)) * 0.07 : seated ? 0 : Math.sin(t * 2) * 0.01;
+    let pitch = 0;
+    let stretch = 1;
+    if (emote === "👋") bob += Math.abs(Math.sin(t * 9)) * 0.16; // 콩콩 뛰며 인사
+    if (emote === "🙇") pitch = Math.max(0, Math.sin(t * 3)) * 0.55; // 꾸벅
+    if (emote === "🙆") stretch = 1 + Math.max(0, Math.sin(t * 2.5)) * 0.18; // 기지개
     g.position.set(x, (seated ? 0.3 : 0) + bob, z);
-    const sway = moving ? Math.sin(t * 12) * 0.08 : 0;
-    g.rotation.z = sway;
+    g.rotation.z = moving ? Math.sin(t * 12) * 0.08 : emote === "👋" ? Math.sin(t * 9) * 0.12 : 0;
+    g.rotation.x = pitch;
+    g.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
   };
 }
 
@@ -909,7 +1020,7 @@ function MyMouse({ ctl, groupRef }: { ctl: Ctl; groupRef: (g: THREE.Group | null
     const p = ctl.pos.current;
     const sIdx = ctl.propsRef.current.seatIndex;
     const zOff = sIdx >= 0 && sIdx < 100 ? 0 : sIdx >= 100 ? -0.1 : -0.2;
-    anim(g.current, s.clock.elapsedTime, Math.min(0.05, d), toX(p.x), toZ(p.y) + zOff, p.dir, p.moving, sIdx >= 0);
+    anim(g.current, s.clock.elapsedTime, Math.min(0.05, d), toX(p.x), toZ(p.y) + zOff, p.dir, p.moving, sIdx >= 0, ctl.propsRef.current.me?.emote);
   });
   return (
     <group
@@ -918,7 +1029,7 @@ function MyMouse({ ctl, groupRef }: { ctl: Ctl; groupRef: (g: THREE.Group | null
         groupRef(el);
       }}
     >
-      <MouseBody color={me.color} />
+      <MouseBody color={me.color} hat={me.hat} />
       <Shadow />
     </group>
   );
@@ -938,12 +1049,16 @@ function RemoteMouse({
   remotesRef,
   groupRef,
   onHover,
+  onPick,
+  hoverOn,
+  hoverOff,
 }: {
   id: string;
   remotesRef: MutableRefObject<Map<string, RemoteAvatar>>;
   groupRef: (g: THREE.Group | null) => void;
   onHover: (id: string | null) => void;
-}) {
+  onPick: () => void;
+} & Hover) {
   const g = useRef<THREE.Group | null>(null);
   const anim = useMouseAnim();
   const r = remotesRef.current.get(id);
@@ -952,7 +1067,8 @@ function RemoteMouse({
     if (!g.current || !cur) return;
     const moving = cur.moving || Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 1;
     const zOff = cur.seatIndex >= 0 && cur.seatIndex < 100 ? 0 : cur.seatIndex >= 100 ? -0.1 : -0.2;
-    anim(g.current, s.clock.elapsedTime, Math.min(0.05, d), toX(cur.x), toZ(cur.y) + zOff, cur.dir, moving, cur.seatIndex >= 0);
+    const emo = cur.emoteUntil && cur.emoteUntil > Date.now() ? cur.emote : undefined;
+    anim(g.current, s.clock.elapsedTime, Math.min(0.05, d), toX(cur.x), toZ(cur.y) + zOff, cur.dir, moving, cur.seatIndex >= 0, emo);
   });
   if (!r) return null;
   return (
@@ -962,13 +1078,301 @@ function RemoteMouse({
         groupRef(el);
       }}
       onPointerOver={(e) => {
-        e.stopPropagation();
+        hoverOn(e);
         onHover(id);
       }}
-      onPointerOut={() => onHover(null)}
+      onPointerOut={() => {
+        hoverOff();
+        onHover(null);
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onPick();
+      }}
     >
-      <MouseBody color={r.color} />
+      <MouseBody color={r.color} hat={r.hat} />
       <Shadow />
     </group>
+  );
+}
+
+/* --- 모자 ------------------------------------------------------------------------- */
+
+function Hat({ kind }: { kind: string }) {
+  switch (kind) {
+    case "ribbon":
+      return (
+        <group position={[0.12, 1.03, 0.08]} rotation-z={-0.4}>
+          {[-1, 1].map((sx) => (
+            <mesh key={sx} position={[sx * 0.06, 0, 0]} rotation-z={sx * 1.2}>
+              <coneGeometry args={[0.055, 0.12, 8]} />
+              <meshStandardMaterial color="#FF7FA8" />
+            </mesh>
+          ))}
+          <mesh>
+            <sphereGeometry args={[0.035, 8, 6]} />
+            <meshStandardMaterial color="#FF5C8D" />
+          </mesh>
+        </group>
+      );
+    case "band":
+      return (
+        <group position={[0, 0.9, 0.02]}>
+          <mesh rotation-x={Math.PI / 2}>
+            <torusGeometry args={[0.245, 0.035, 8, 24]} />
+            <meshStandardMaterial color="#F3F1EA" />
+          </mesh>
+          <mesh position={[0, 0, 0.25]}>
+            <circleGeometry args={[0.045, 12]} />
+            <meshBasicMaterial color="#E8443A" />
+          </mesh>
+        </group>
+      );
+    case "beanie":
+      return (
+        <group position={[0, 0.92, 0.02]}>
+          <mesh scale={[1, 0.75, 1]}>
+            <sphereGeometry args={[0.262, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial color="#F2A65A" flatShading />
+          </mesh>
+          <mesh position={[0, 0.02, 0]} rotation-x={Math.PI / 2}>
+            <torusGeometry args={[0.25, 0.04, 8, 20]} />
+            <meshStandardMaterial color="#FFF3E0" />
+          </mesh>
+          <mesh position={[0, 0.22, 0]}>
+            <sphereGeometry args={[0.07, 10, 8]} />
+            <meshStandardMaterial color="#FFF3E0" />
+          </mesh>
+        </group>
+      );
+    case "headphone":
+      return (
+        <group position={[0, 0.82, 0.02]}>
+          <mesh rotation-z={Math.PI / 2} rotation-y={Math.PI / 2}>
+            <torusGeometry args={[0.27, 0.025, 6, 20, Math.PI]} />
+            <meshStandardMaterial color="#3E4A61" />
+          </mesh>
+          {[-1, 1].map((sx) => (
+            <mesh key={sx} position={[sx * 0.27, 0, 0]} rotation-z={Math.PI / 2}>
+              <cylinderGeometry args={[0.08, 0.08, 0.07, 14]} />
+              <meshStandardMaterial color="#7FB8E6" />
+            </mesh>
+          ))}
+        </group>
+      );
+    case "flower":
+      return (
+        <group position={[-0.14, 1.0, 0.12]}>
+          {[0, 1, 2, 3, 4].map((k) => {
+            const a = (k / 5) * Math.PI * 2;
+            return (
+              <mesh key={k} position={[Math.cos(a) * 0.05, Math.sin(a) * 0.05, 0]}>
+                <sphereGeometry args={[0.035, 8, 6]} />
+                <meshStandardMaterial color="#FFFFFF" />
+              </mesh>
+            );
+          })}
+          <mesh position={[0, 0, 0.015]}>
+            <sphereGeometry args={[0.03, 8, 6]} />
+            <meshStandardMaterial color="#FFC93C" />
+          </mesh>
+        </group>
+      );
+    case "crown":
+      return (
+        <group position={[0, 1.04, 0.02]}>
+          <mesh>
+            <cylinderGeometry args={[0.13, 0.14, 0.08, 10, 1, true]} />
+            <meshStandardMaterial color="#FFCF3F" metalness={0.4} roughness={0.4} side={THREE.DoubleSide} />
+          </mesh>
+          {[0, 1, 2, 3, 4].map((k) => {
+            const a = (k / 5) * Math.PI * 2;
+            return (
+              <mesh key={k} position={[Math.cos(a) * 0.13, 0.08, Math.sin(a) * 0.13]}>
+                <coneGeometry args={[0.03, 0.08, 6]} />
+                <meshStandardMaterial color="#FFCF3F" metalness={0.4} roughness={0.4} />
+              </mesh>
+            );
+          })}
+        </group>
+      );
+    default:
+      return null;
+  }
+}
+
+/* --- 책상 소품 --------------------------------------------------------------------- */
+
+function DeskProp({ kind }: { kind: string }) {
+  switch (kind) {
+    case "mug":
+      return (
+        <group>
+          <mesh position={[0, 0.07, 0]} castShadow>
+            <cylinderGeometry args={[0.065, 0.06, 0.14, 12]} />
+            <meshStandardMaterial color="#FFFDF7" />
+          </mesh>
+          <mesh position={[0.075, 0.07, 0]}>
+            <torusGeometry args={[0.035, 0.012, 6, 12]} />
+            <meshStandardMaterial color="#FFFDF7" />
+          </mesh>
+        </group>
+      );
+    case "plant":
+      return (
+        <group>
+          <mesh position={[0, 0.06, 0]} castShadow>
+            <cylinderGeometry args={[0.07, 0.055, 0.12, 10]} />
+            <meshStandardMaterial color="#D98C5F" />
+          </mesh>
+          <mesh position={[0, 0.2, 0]} castShadow>
+            <icosahedronGeometry args={[0.1, 0]} />
+            <meshStandardMaterial color="#6DBE6A" flatShading />
+          </mesh>
+        </group>
+      );
+    case "postit":
+      return (
+        <mesh position={[0, 0.07, 0]} rotation-x={-0.2}>
+          <boxGeometry args={[0.14, 0.14, 0.01]} />
+          <meshStandardMaterial color="#FFE16B" />
+        </mesh>
+      );
+    case "frame":
+      return (
+        <group rotation-x={-0.25}>
+          <mesh position={[0, 0.09, 0]} castShadow>
+            <boxGeometry args={[0.16, 0.18, 0.02]} />
+            <meshStandardMaterial color="#B88A57" />
+          </mesh>
+          <mesh position={[0, 0.09, 0.011]}>
+            <planeGeometry args={[0.12, 0.14]} />
+            <meshBasicMaterial color="#BFE3F5" />
+          </mesh>
+        </group>
+      );
+    case "calendar":
+      return (
+        <group>
+          <mesh position={[0, 0.06, 0]} rotation-x={-0.35}>
+            <boxGeometry args={[0.16, 0.13, 0.02]} />
+            <meshStandardMaterial color="#FFFFFF" />
+          </mesh>
+          <mesh position={[0, 0.115, -0.02]} rotation-x={-0.35}>
+            <boxGeometry args={[0.16, 0.03, 0.022]} />
+            <meshStandardMaterial color="#E8443A" />
+          </mesh>
+        </group>
+      );
+    case "cat":
+      return (
+        <group>
+          <mesh position={[0, 0.07, 0]} scale={[1, 0.85, 1]} castShadow>
+            <sphereGeometry args={[0.08, 10, 8]} />
+            <meshStandardMaterial color="#F2B26B" flatShading />
+          </mesh>
+          <mesh position={[0, 0.17, 0.02]}>
+            <sphereGeometry args={[0.06, 10, 8]} />
+            <meshStandardMaterial color="#F2B26B" flatShading />
+          </mesh>
+          {[-1, 1].map((sx) => (
+            <mesh key={sx} position={[sx * 0.035, 0.23, 0.02]}>
+              <coneGeometry args={[0.022, 0.05, 6]} />
+              <meshStandardMaterial color="#F2B26B" />
+            </mesh>
+          ))}
+        </group>
+      );
+    case "candle":
+      return (
+        <group>
+          <mesh position={[0, 0.05, 0]}>
+            <cylinderGeometry args={[0.05, 0.05, 0.1, 12]} />
+            <meshStandardMaterial color="#F6E6CF" />
+          </mesh>
+          <mesh position={[0, 0.13, 0]}>
+            <sphereGeometry args={[0.022, 8, 6]} />
+            <meshBasicMaterial color="#FFB43C" toneMapped={false} />
+          </mesh>
+        </group>
+      );
+    default:
+      return null;
+  }
+}
+
+/* --- 창밖: 시간대 · 풍등 · 날씨 ------------------------------------------------------ */
+
+const WINDOWS_X = [-17, -9.5, 9.5, 17];
+const WALL_Z = -ROWS / 2 + 2;
+
+function Lanterns({ wishes }: { wishes: string[] }) {
+  const group = useRef<THREE.Group>(null);
+  const list = wishes.slice(0, 12);
+  useFrame(({ clock }) => {
+    const g = group.current;
+    if (!g) return;
+    g.children.forEach((c, i) => {
+      const t = clock.elapsedTime * 0.12 + i * 0.37;
+      c.position.y = 1.15 + ((t % 1) * 1.8);
+      c.position.x = c.userData.x + Math.sin(t * 6) * 0.15;
+      const m = c.children[0] as THREE.Mesh | undefined;
+      if (m) (m.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.sin((t % 1) * Math.PI) * 1.6);
+    });
+  });
+  return (
+    <group ref={group}>
+      {list.map((w, i) => {
+        const x = WINDOWS_X[i % 4] + (((i * 37) % 7) - 3) * 0.6;
+        return (
+          <group key={`${w}-${i}`} position={[x, 1.5, WALL_Z + 0.06]} userData={{ x }}>
+            <mesh>
+              <cylinderGeometry args={[0.1, 0.075, 0.2, 8]} />
+              <meshBasicMaterial color="#FFB45E" transparent toneMapped={false} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function Weather({ kind, mobile }: { kind: "rain" | "snow"; mobile: boolean }) {
+  const ref = useRef<THREE.Points>(null);
+  const count = mobile ? 160 : 360;
+  const positions = useMemo(() => {
+    const a = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      a[i * 3] = WINDOWS_X[i % 4] + (Math.random() - 0.5) * 5.2;
+      a[i * 3 + 1] = 1.05 + Math.random() * 2;
+      a[i * 3 + 2] = WALL_Z + 0.04;
+    }
+    return a;
+  }, [count]);
+  useFrame((_, d) => {
+    const p = ref.current;
+    if (!p) return;
+    const arr = p.geometry.attributes.position.array as Float32Array;
+    const speed = kind === "rain" ? 4.5 : 0.45;
+    for (let i = 0; i < count; i++) {
+      arr[i * 3 + 1] -= speed * Math.min(0.05, d);
+      if (kind === "snow") arr[i * 3] += Math.sin(performance.now() / 700 + i) * 0.002;
+      if (arr[i * 3 + 1] < 1.05) arr[i * 3 + 1] = 3.05;
+    }
+    p.geometry.attributes.position.needsUpdate = true;
+  });
+  return (
+    <points ref={ref}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial
+        color={kind === "rain" ? "#BFD8F2" : "#FFFFFF"}
+        size={kind === "rain" ? 0.035 : 0.06}
+        transparent
+        opacity={0.85}
+        toneMapped={false}
+      />
+    </points>
   );
 }
