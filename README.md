@@ -57,7 +57,8 @@ npm run build   # → out/
 ```
 
 - **Vercel**: 저장소 연결 후 환경변수만 넣으면 끝
-- **GitHub Pages**: `NEXT_PUBLIC_BASE_PATH=/저장소이름 npm run build` 후 `out/` 업로드
+- **GitHub Pages (자동)**: `main`에 푸시하면 `.github/workflows/pages.yml`이 빌드해서 `https://아이디.github.io/저장소이름/`에 올려요. 저장소 Settings → Pages → Source를 **GitHub Actions**로 두세요. Supabase를 쓰려면 Settings → Secrets and variables → Actions에 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`(Secrets), `NEXT_PUBLIC_MEET_URL`(Variables)을 넣고 다시 실행하면 돼요. 키가 없으면 데모 모드로 떠요.
+- **GitHub Pages (수동)**: `NEXT_PUBLIC_BASE_PATH=/저장소이름 npm run build` 후 `out/` 업로드
 
 ## 구조
 
