@@ -5,7 +5,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   addBoard,
+  editBoard,
   fetchBoard,
+  hiddenNames,
+  ownerHash,
+  removeBoard,
+  setHiddenNames,
   latestBy,
   LUNCH_MENUS,
   shrinkImage,
@@ -31,15 +36,118 @@ interface Props {
 
 const LIKED_KEY = "lazyz-online-liked-v1";
 
+/** 글마다 붙는 작은 메뉴: 내 글이면 고치기·거두기, 남의 글이면 신고·안 보기 */
+function PostActions({
+  row,
+  ctx,
+  editable = true,
+}: {
+  row: BoardRow;
+  ctx: Ctx;
+  editable?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(row.text);
+  const mine = !!ctx.myHash && row.owner_hash === ctx.myHash;
+  if (editing)
+    return (
+      <form
+        className="mt-1 flex w-full gap-1"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const ok = await editBoard(ctx.roomId, row.id, text);
+          ctx.toast(ok ? "고쳤어요" : "고치지 못했어요", ok ? "ok" : "warn");
+          setEditing(false);
+          ctx.reload();
+        }}
+      >
+        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={200} className="field h-8 flex-1 py-1 text-[12.5px]" autoFocus />
+        <button className="btn btn-primary h-8 px-2 text-[11.5px]">저장</button>
+        <button type="button" className="btn btn-line h-8 px-2 text-[11.5px]" onClick={() => setEditing(false)}>
+          취소
+        </button>
+      </form>
+    );
+  return (
+    <span className="inline-flex gap-2 text-[10.5px] font-bold text-sub">
+      {mine ? (
+        <>
+          {editable && (
+            <button type="button" className="hover:text-ink hover:underline" onClick={() => setEditing(true)}>
+              고치기
+            </button>
+          )}
+          <button
+            type="button"
+            className="hover:text-ink hover:underline"
+            onClick={async () => {
+              if (!window.confirm("이 글을 거둘까요? 다시 되돌릴 수 없어요.")) return;
+              const ok = await removeBoard(ctx.roomId, row.id);
+              ctx.toast(ok ? "거뒀어요" : "거두지 못했어요", ok ? "ok" : "warn");
+              ctx.reload();
+            }}
+          >
+            거두기
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="hover:text-ink hover:underline"
+            onClick={async () => {
+              if (!ctx.me) return ctx.onNeedName();
+              const why = window.prompt("어떤 점이 불편했나요? (호스트에게만 전해져요)", "부적절한 내용");
+              if (why === null) return;
+              await addBoard(ctx.roomId, { kind: "report", user_name: ctx.me, target: row.id, text: `[${row.kind}] ${row.user_name}: ${row.text}`.slice(0, 200), data: { reason: why.slice(0, 100) } });
+              ctx.toast("호스트에게 신고했어요. 고마워요", "info");
+            }}
+          >
+            신고
+          </button>
+          {row.user_name !== "익명" && (
+            <button
+              type="button"
+              className="hover:text-ink hover:underline"
+              onClick={() => {
+                ctx.hide(row.user_name);
+                ctx.toast(`${row.user_name}님 글을 내 화면에서 숨겼어요`, "info");
+              }}
+            >
+              안 보기
+            </button>
+          )}
+        </>
+      )}
+    </span>
+  );
+}
+
+interface Ctx {
+  roomId: string | null;
+  me: string | null;
+  myHash: string | null;
+  reload: () => void;
+  toast: Props["toast"];
+  onNeedName: () => void;
+  hide: (name: string) => void;
+}
+
 export function Community(p: Props) {
   const [rows, setRows] = useState<BoardRow[]>([]);
+  const [myHash, setMyHash] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<string[]>([]);
+  useEffect(() => {
+    void ownerHash().then(setMyHash);
+    setHidden(hiddenNames());
+  }, []);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
 
   useEffect(() => {
     if (!p.today) return;
     let alive = true;
-    fetchBoard(p.roomId, ["daily", "photo", "tree", "lunch", "join", "profile", "rolling", "news", "like"], {}).then((r) => alive && setRows(r));
+    fetchBoard(p.roomId, ["daily", "photo", "tree", "lunch", "join", "profile", "rolling", "news", "like", "song"], {}).then((r) => alive && setRows(r));
     return () => {
       alive = false;
     };
@@ -52,9 +160,23 @@ export function Community(p: Props) {
 
   const by = useMemo(() => {
     const m: Record<string, BoardRow[]> = {};
-    for (const r of rows) (m[r.kind] ??= []).push(r);
+    for (const r of rows) if (!hidden.includes(r.user_name)) (m[r.kind] ??= []).push(r);
     return m;
-  }, [rows]);
+  }, [rows, hidden]);
+
+  const ctx: Ctx = {
+    roomId: p.roomId,
+    me: p.me,
+    myHash,
+    reload,
+    toast: p.toast,
+    onNeedName: p.onNeedName,
+    hide: (name) => {
+      const next = [...hidden, name];
+      setHidden(next);
+      setHiddenNames(next);
+    },
+  };
 
   const need = () => {
     if (!p.me) {
@@ -65,13 +187,14 @@ export function Community(p: Props) {
   };
 
   return (
-    <div className="mt-4 space-y-3">
+    <div className="mt-6 space-y-4">
       <GoalBoard {...p} rows={by.daily ?? []} />
-      <Photos {...p} rows={(by.photo ?? []).filter((r) => r.date === p.today)} reload={reload} need={need} />
+      <Photos {...p} rows={(by.photo ?? []).filter((r) => r.date === p.today)} reload={reload} need={need} ctx={ctx} />
       <Garden {...p} rows={(by.tree ?? []).filter((r) => !p.dates.length || r.date >= p.dates[0])} />
-      <Lunch {...p} lunches={(by.lunch ?? []).filter((r) => r.date === p.today)} joins={by.join ?? []} reload={reload} need={need} />
-      <Members {...p} profiles={by.profile ?? []} rolling={by.rolling ?? []} reload={reload} need={need} />
-      <News {...p} news={by.news ?? []} likes={by.like ?? []} reload={reload} need={need} />
+      <Lunch {...p} lunches={(by.lunch ?? []).filter((r) => r.date === p.today)} joins={by.join ?? []} reload={reload} need={need} ctx={ctx} />
+      <Members {...p} profiles={by.profile ?? []} rolling={by.rolling ?? []} reload={reload} need={need} ctx={ctx} />
+      <News {...p} news={by.news ?? []} likes={by.like ?? []} reload={reload} need={need} ctx={ctx} />
+      <Songs {...p} songs={by.song ?? []} reload={reload} need={need} ctx={ctx} />
       <Feedback {...p} need={need} />
     </div>
   );
@@ -80,14 +203,15 @@ export function Community(p: Props) {
 /* --- 창 ------------------------------------------------------------------------- */
 
 function Win({
-  icon,
+  no = 0,
   title,
   badge,
-  tone = "#2E7D4F",
+  tone = "#1E1C19",
   defaultOpen = true,
   children,
 }: {
-  icon: string;
+  no?: number;
+  icon?: string;
   title: string;
   badge?: string;
   tone?: string;
@@ -96,20 +220,20 @@ function Win({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <section className="overflow-hidden rounded-2xl border border-black/10 bg-white/80 shadow-sm">
+    <section className="card overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-extrabold text-white"
-        style={{ background: tone }}
+        className={cn("flex w-full items-baseline gap-3 px-4 py-3 text-left", open && "border-b-[1.5px] border-ink")}
         aria-expanded={open}
       >
-        <span>{icon}</span>
-        {title}
-        {badge && <span className="text-[11px] font-bold text-white/75">{badge}</span>}
-        <span className="ml-auto rounded bg-white/90 px-1.5 text-[10.5px] text-ink">{open ? "▲ 접기" : "▼ 펼치기"}</span>
+        <span className="font-mono text-[11px] font-semibold text-sub">{String(no).padStart(2, "0")}</span>
+        <span className="h-2.5 w-2.5 flex-none translate-y-[1px] rounded-[2px]" style={{ background: tone }} />
+        <h3 className="text-[16px] font-bold">{title}</h3>
+        {badge && <span className="font-mono text-[11px] text-sub">{badge}</span>}
+        <span className="ml-auto font-mono text-[11px] text-sub">{open ? "접기 −" : "펼치기 +"}</span>
       </button>
-      {open && <div className="p-3">{children}</div>}
+      {open && <div className="p-4">{children}</div>}
     </section>
   );
 }
@@ -130,7 +254,7 @@ function GoalBoard(p: Props & { rows: BoardRow[] }) {
   });
   const withGoal = list.filter((l) => l.goal).length;
   return (
-    <Win icon="🎯" title="오늘의 목표 보드" badge={`목표 ${withGoal}/${list.length}명`} tone="#1F2A44" defaultOpen={false}>
+    <Win no={1} title="오늘의 목표 보드" badge={`목표 ${withGoal}/${list.length}명`} tone="#1E1C19" defaultOpen={false}>
       {list.length === 0 ? (
         <p className="text-[12.5px] font-semibold text-sub">아직 목표를 적은 사람이 없어요. 오른쪽 ‘나의 하루’에서 오늘 목표를 적어 보세요.</p>
       ) : (
@@ -159,7 +283,7 @@ function GoalBoard(p: Props & { rows: BoardRow[] }) {
 
 /* --- 착석 인증 ---------------------------------------------------------------------- */
 
-function Photos(p: Props & { rows: BoardRow[]; reload: () => void; need: () => boolean }) {
+function Photos(p: Props & { rows: BoardRow[]; reload: () => void; need: () => boolean; ctx: Ctx }) {
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<BoardRow | null>(null);
@@ -180,7 +304,7 @@ function Photos(p: Props & { rows: BoardRow[]; reload: () => void; need: () => b
     }
   }
   return (
-    <Win icon="📸" title="오늘의 착석 인증" badge={`${sorted.length}장`} tone="#7A2E2E">
+    <Win no={2} title="오늘의 착석 인증" badge={`${sorted.length}장`} tone="#D9472B">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[12.5px] font-semibold">출석하고 내 자리(책상·노트북·커피…) 한 장 찍어 올려요</p>
         <button
@@ -222,7 +346,12 @@ function Photos(p: Props & { rows: BoardRow[]; reload: () => void; need: () => b
       <Modal open={!!view} onClose={() => setView(null)} title={view ? `📸 ${view.user_name}님의 자리` : ""}>
         {view && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={String(view.data.img ?? "")} alt="착석 인증샷" className="w-full rounded-xl" />
+          <>
+            <img src={String(view.data.img ?? "")} alt="착석 인증샷" className="w-full rounded-xl" />
+            <div className="mt-2 text-right">
+              <PostActions row={view} ctx={{ ...p.ctx, reload: () => { setView(null); p.ctx.reload(); } }} editable={false} />
+            </div>
+          </>
         )}
       </Modal>
     </Win>
@@ -238,7 +367,7 @@ function Garden(p: Props & { rows: BoardRow[] }) {
   const goal = p.gardenGoal ?? 30;
   const top = [...latestCount(p.rows)].sort((a, b) => b[1] - a[1]).slice(0, 3);
   return (
-    <Win icon="🌱" title="이번 기수 정원" badge={`${n}그루`} tone="#3E7D3A">
+    <Win no={3} title="이번 기수 정원" badge={`${n}그루`} tone="#2F6B4F">
       <div className="relative h-[92px] overflow-hidden rounded-xl border border-line" style={{ background: "linear-gradient(#BFE6FA 0 58%, #8FCB7A 58% 100%)" }}>
         <div className="absolute inset-x-2 bottom-2 flex flex-wrap-reverse gap-0.5 text-[22px] leading-none">
           {Array.from({ length: Math.min(n, 40) }, (_, i) => (
@@ -274,7 +403,7 @@ function latestCount(rows: BoardRow[]) {
 
 /* --- 점심 -------------------------------------------------------------------------- */
 
-function Lunch(p: Props & { lunches: BoardRow[]; joins: BoardRow[]; reload: () => void; need: () => boolean }) {
+function Lunch(p: Props & { lunches: BoardRow[]; joins: BoardRow[]; reload: () => void; need: () => boolean; ctx: Ctx }) {
   const [spin, setSpin] = useState(0);
   const [pick, setPick] = useState<string | null>(null);
   const [menu, setMenu] = useState("");
@@ -320,7 +449,7 @@ function Lunch(p: Props & { lunches: BoardRow[]; joins: BoardRow[]; reload: () =
   const gradient = `conic-gradient(${menus.map((_, i) => `${colors[i % colors.length]} ${i * seg}deg ${(i + 1) * seg}deg`).join(",")})`;
 
   return (
-    <Win icon="🍚" title="오늘 점심 같이 먹어요" badge={`${p.lunches.length}건`} tone="#C26A1E">
+    <Win no={4} title="오늘 점심 같이 먹어요" badge={`${p.lunches.length}건`} tone="#EBD35C">
       <p className="mb-2 text-[12.5px] font-semibold">먹고 싶은 메뉴를 올리면 같이 갈 사람이 🙋 손을 들어요</p>
       <div className="flex flex-wrap items-center gap-4">
         <div className="relative h-[150px] w-[150px] flex-none">
@@ -364,6 +493,7 @@ function Lunch(p: Props & { lunches: BoardRow[]; joins: BoardRow[]; reload: () =
               <b className="text-[13.5px]">🍽 {l.text}</b>
               <span className="text-sub">{String(l.data.time ?? "")} · 모집 {l.user_name}</span>
               <span className="text-sub">🙋 {[l.user_name, ...who].join(", ")} ({who.length + 1}명)</span>
+              <PostActions row={l} ctx={p.ctx} />
               <button
                 type="button"
                 disabled={joined}
@@ -382,7 +512,7 @@ function Lunch(p: Props & { lunches: BoardRow[]; joins: BoardRow[]; reload: () =
 
 /* --- 멤버 · 롤링페이퍼 --------------------------------------------------------------- */
 
-function Members(p: Props & { profiles: BoardRow[]; rolling: BoardRow[]; reload: () => void; need: () => boolean }) {
+function Members(p: Props & { profiles: BoardRow[]; rolling: BoardRow[]; reload: () => void; need: () => boolean; ctx: Ctx }) {
   const [onlyCollab, setOnlyCollab] = useState(false);
   const [edit, setEdit] = useState(false);
   const [paperTo, setPaperTo] = useState<string | null>(null);
@@ -395,7 +525,7 @@ function Members(p: Props & { profiles: BoardRow[]; rolling: BoardRow[]; reload:
   const collabCount = [...latest.values()].filter((r) => (r.data as ProfileData).collab).length;
 
   return (
-    <Win icon="🐭" title="게으른즈 멤버" badge={`프로필 ${latest.size}명 · 협업 찾는 중 ${collabCount}명`} tone="#3B5BA9">
+    <Win no={5} title="게으른즈 멤버" badge={`프로필 ${latest.size}명 · 협업 찾는 중 ${collabCount}명`} tone="#8EC9EE">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-primary h-9 px-3 text-[12.5px]" onClick={() => !p.need() && setEdit(true)}>
           ✏️ 내 프로필 {latest.has(p.me ?? "") ? "고치기" : "만들기"}
@@ -487,7 +617,7 @@ function ProfileEditor(p: Props & { me: string; initial: ProfileData; close: () 
   );
 }
 
-function RollingPaper(p: Props & { to: string; papers: BoardRow[]; close: () => void; reload: () => void; need: () => boolean }) {
+function RollingPaper(p: Props & { to: string; papers: BoardRow[]; close: () => void; reload: () => void; need: () => boolean; ctx: Ctx }) {
   const [text, setText] = useState("");
   const [anon, setAnon] = useState(false);
   return (
@@ -496,7 +626,8 @@ function RollingPaper(p: Props & { to: string; papers: BoardRow[]; close: () => 
         {p.papers.length === 0 && <p className="text-[12.5px] font-semibold text-sub">아직 아무도 안 썼어요. 첫 장을 채워 주세요 ✍️</p>}
         {p.papers.map((r) => (
           <p key={r.id} className="rounded-xl bg-[#FFF6EA] px-3 py-2 text-[13px] font-semibold">
-            {r.text} <span className="text-[11px] text-sub">— {r.user_name}</span>
+            {r.text} <span className="text-[11px] text-sub">— {r.user_name}</span>{" "}
+            <PostActions row={r} ctx={p.ctx} />
           </p>
         ))}
       </div>
@@ -526,7 +657,7 @@ function RollingPaper(p: Props & { to: string; papers: BoardRow[]; close: () => 
 
 /* --- 오늘의 좋은 소식 ----------------------------------------------------------------- */
 
-function News(p: Props & { news: BoardRow[]; likes: BoardRow[]; reload: () => void; need: () => boolean }) {
+function News(p: Props & { news: BoardRow[]; likes: BoardRow[]; reload: () => void; need: () => boolean; ctx: Ctx }) {
   const [text, setText] = useState("");
   const [anon, setAnon] = useState(false);
   const [liked, setLiked] = useState<string[]>([]);
@@ -548,7 +679,7 @@ function News(p: Props & { news: BoardRow[]; likes: BoardRow[]; reload: () => vo
     p.reload();
   }
   return (
-    <Win icon="☀️" title="오늘의 좋은 소식" badge={`${p.news.length}개`} tone="#B8860B">
+    <Win no={6} title="오늘의 좋은 소식" badge={`${p.news.length}개`} tone="#EBD35C">
       <p className="mb-2 text-[12.5px] font-semibold">작은 거라도 좋아요. 오늘 좋았던 일, 감사한 일, 자랑하고 싶은 일을 한 줄로!</p>
       <form
         className="flex flex-wrap gap-1.5"
@@ -574,8 +705,11 @@ function News(p: Props & { news: BoardRow[]; likes: BoardRow[]; reload: () => vo
           <li key={r.id} className="flex items-start gap-2 py-2 text-[13px]">
             <div className="flex-1">
               <p className="font-semibold">{r.text}</p>
-              <p className="text-[10.5px] text-sub">
-                {r.user_name} · {r.date} {timeOf(r.created_at)}
+              <p className="flex flex-wrap items-center gap-2 text-[10.5px] text-sub">
+                <span>
+                  {r.user_name} · {r.date} {timeOf(r.created_at)}
+                </span>
+                <PostActions row={r} ctx={p.ctx} />
               </p>
             </div>
             <button
@@ -593,12 +727,92 @@ function News(p: Props & { news: BoardRow[]; likes: BoardRow[]; reload: () => vo
   );
 }
 
+/* --- 오늘의 노동요 ----------------------------------------------------------------- */
+
+const SONG_COLORS = ["#8EC9EE", "#F2DD6B", "#E8553D", "#9CCB8A", "#C9A6E8"];
+
+function Songs(p: Props & { songs: BoardRow[]; reload: () => void; need: () => boolean; ctx: Ctx }) {
+  const [title, setTitle] = useState("");
+  const [artist, setArtist] = useState("");
+  const [line, setLine] = useState("");
+  const [color, setColor] = useState(SONG_COLORS[0]);
+  return (
+    <Win no={7} title="오늘의 노동요" badge={`${p.songs.length}곡`} tone="#8EC9EE">
+      <p className="mb-2 text-[12.5px] font-semibold">작업할 때 듣는 노래를 한 곡 남겨요. 누르면 유튜브에서 바로 찾아 줘요.</p>
+      <form
+        className="grid gap-1.5 sm:grid-cols-[1fr_1fr]"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (p.need() || !p.me) return;
+          if (!title.trim()) return p.toast("곡 이름을 적어 주세요", "info");
+          const res = await addBoard(p.roomId, {
+            kind: "song",
+            user_name: p.me,
+            text: line.trim().slice(0, 80),
+            data: { title: title.trim().slice(0, 60), artist: artist.trim().slice(0, 40), color },
+          });
+          if (!res.ok) return p.toast(res.message ?? "", "warn");
+          setTitle("");
+          setArtist("");
+          setLine("");
+          p.toast("노동요를 걸어 뒀어요 🎵");
+          p.reload();
+        }}
+      >
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="곡 이름" className="field h-9 text-[13px]" />
+        <input value={artist} onChange={(e) => setArtist(e.target.value)} maxLength={40} placeholder="가수 (선택)" className="field h-9 text-[13px]" />
+        <input value={line} onChange={(e) => setLine(e.target.value)} maxLength={80} placeholder="한 줄 (예: 마감 전에 꼭 이거)" className="field h-9 text-[13px] sm:col-span-2" />
+        <div className="flex items-center gap-1.5 sm:col-span-2">
+          {SONG_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={`색 ${c}`}
+              onClick={() => setColor(c)}
+              className={cn("h-6 w-6 rounded-full border-2", color === c ? "border-ink" : "border-transparent")}
+              style={{ background: c }}
+            />
+          ))}
+          <button className="btn btn-primary ml-auto h-9 px-3 text-[12.5px]">걸어 두기</button>
+        </div>
+      </form>
+      <ul className="mt-3 space-y-1.5">
+        {p.songs.length === 0 && <li className="text-[12px] font-semibold text-sub">아직 걸린 노래가 없어요.</li>}
+        {p.songs.map((r) => {
+          const t = String(r.data.title ?? "");
+          const a = String(r.data.artist ?? "");
+          return (
+            <li key={r.id} className="flex items-start gap-2 border-l-4 bg-white/70 py-1.5 pl-2.5 pr-2 text-[12.5px]" style={{ borderColor: String(r.data.color ?? "#8EC9EE") }}>
+              <div className="flex-1">
+                <a
+                  href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${t} ${a}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-extrabold underline decoration-dotted underline-offset-2"
+                >
+                  {t}
+                </a>
+                {a && <span className="text-sub"> · {a}</span>}
+                {r.text && <p className="font-semibold">{r.text}</p>}
+                <p className="flex flex-wrap items-center gap-2 text-[10.5px] text-sub">
+                  <span>{r.user_name} · {timeOf(r.created_at)}</span>
+                  <PostActions row={r} ctx={p.ctx} />
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Win>
+  );
+}
+
 /* --- 바라는 점 -------------------------------------------------------------------- */
 
 function Feedback(p: Props & { need: () => boolean }) {
   const [text, setText] = useState("");
   return (
-    <Win icon="💌" title="게으른즈에 바라는 점" badge="호스트만 읽어요" tone="#8A3B6E" defaultOpen={false}>
+    <Win no={8} title="게으른즈에 바라는 점" badge="호스트만 읽어요" tone="#6F685D" defaultOpen={false}>
       <form
         onSubmit={async (e) => {
           e.preventDefault();

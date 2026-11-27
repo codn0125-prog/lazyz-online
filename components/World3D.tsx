@@ -93,7 +93,7 @@ export default function World3D(props: WorldProps) {
   return (
     <div
       ref={wrapRef}
-      className="relative w-full overflow-hidden rounded-[20px] border border-black/10 shadow-lift"
+      className="relative w-full overflow-hidden rounded-[10px] border border-black/10 shadow-lift"
       style={{ height: h, background: THEMES_3D[props.theme].bg }}
     >
       <Canvas
@@ -136,7 +136,7 @@ export default function World3D(props: WorldProps) {
             type="button"
             aria-label={`카메라 ${b.a}`}
             onClick={() => (zoom.current = Math.min(1.9, Math.max(0.55, zoom.current + b.d)))}
-            className="h-8 w-8 rounded-xl bg-black/45 text-[15px] font-black text-white hover:bg-black/60"
+            className="h-8 w-8 rounded-[6px] border border-white/25 bg-ink/80 font-mono text-[15px] text-paper hover:bg-ink"
           >
             {b.l}
           </button>
@@ -214,7 +214,7 @@ function Scene({
     const minute = Math.floor(Date.now() / 60000);
     for (const [id, r] of props.remotesRef.current) {
       const emo = r.emoteUntil && r.emoteUntil > Date.now() ? r.emote : "";
-      key += `${id}|${r.userName}|${r.color}|${r.statusBadge}|${r.todoText}|${r.seatIndex}|${r.activity ?? ""}|${r.lamp ? 1 : 0}|${r.sitSince ? minute : ""}|${r.plan?.join("/") ?? ""}|${r.wish ?? ""}|${r.hat ?? ""}|${(r.props ?? []).join(",")}|${emo};`;
+      key += `${id}|${r.userName}|${r.color}|${r.statusBadge}|${r.todoText}|${r.seatIndex}|${r.activity ?? ""}|${r.lamp ? 1 : 0}|${r.sitSince ? minute : ""}|${r.plan?.join("/") ?? ""}|${r.wish ?? ""}|${r.hat ?? ""}|${(r.props ?? []).join(",")}|${r.cup ?? ""}|${emo};`;
     }
     if (key !== remoteKey) setRemoteKey(key);
 
@@ -275,16 +275,20 @@ function Scene({
       if (r.seatIndex < 0) continue;
       occupied.add(r.seatIndex);
       if (r.lamp) lit.add(r.seatIndex);
-      if (r.props?.length) seatProps.set(r.seatIndex, r.props);
+      const rp = [...(r.props ?? [])];
+      if (r.cup) rp.unshift("takeout");
+      if (rp.length) seatProps.set(r.seatIndex, rp);
     }
     if (P.me && P.seatIndex >= 0) {
       occupied.add(P.seatIndex);
       if (P.lamp) lit.add(P.seatIndex);
-      if (P.me.props?.length) seatProps.set(P.seatIndex, P.me.props);
+      const mp = [...(P.me.props ?? [])];
+      if (P.me.cup) mp.unshift("takeout");
+      if (mp.length) seatProps.set(P.seatIndex, mp);
     }
     return { occupied, lit, seatProps };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remoteKey, P.seatIndex, P.me?.props?.join(","), P.lamp, !!P.me]);
+  }, [remoteKey, P.seatIndex, P.me?.props?.join(","), P.me?.cup, P.lamp, !!P.me]);
 
   // 개발 모드에서만: 브라우저 테스트용으로 카메라 노출
   useEffect(() => {
@@ -1205,6 +1209,23 @@ function Hat({ kind }: { kind: string }) {
 
 function DeskProp({ kind }: { kind: string }) {
   switch (kind) {
+    case "takeout":
+      return (
+        <group>
+          <mesh position={[0, 0.09, 0]} castShadow>
+            <cylinderGeometry args={[0.06, 0.045, 0.18, 12]} />
+            <meshStandardMaterial color="#C9A77C" />
+          </mesh>
+          <mesh position={[0, 0.19, 0]}>
+            <cylinderGeometry args={[0.064, 0.064, 0.025, 12]} />
+            <meshStandardMaterial color="#FFFFFF" />
+          </mesh>
+          <mesh position={[0, 0.09, 0]}>
+            <cylinderGeometry args={[0.062, 0.05, 0.05, 12, 1, true]} />
+            <meshStandardMaterial color="#5B3A24" side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      );
     case "mug":
       return (
         <group>

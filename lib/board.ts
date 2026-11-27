@@ -11,7 +11,19 @@
 
 import { getSupabase } from "./data";
 
-export type BoardKind = "daily" | "photo" | "tree" | "lunch" | "join" | "profile" | "rolling" | "news" | "like" | "feedback";
+export type BoardKind =
+  | "daily"
+  | "photo"
+  | "tree"
+  | "lunch"
+  | "join"
+  | "profile"
+  | "rolling"
+  | "news"
+  | "like"
+  | "feedback"
+  | "song"
+  | "report";
 
 export interface BoardRow {
   id: string;
@@ -23,6 +35,8 @@ export interface BoardRow {
   text: string;
   data: Record<string, unknown>;
   created_at: string;
+  /** 글쓴이 확인용 해시 (브라우저 키의 sha256) */
+  owner_hash?: string | null;
 }
 
 export interface DailyData {
@@ -47,7 +61,7 @@ export const CATEGORIES = ["공부", "취준", "영상편집", "디자인", "글
 export const RSVP = ["와요", "늦어요", "못 와요"];
 export const LUNCH_MENUS = ["김치찌개", "돈까스", "국밥", "샐러드", "마라탕", "쌀국수", "짜장면", "제육볶음", "초밥", "햄버거"];
 export const NOTICES = [
-  "☆☆☆ 게으른즈 온라인 작업실에 오신 것을 환영합니다 ☆☆☆",
+  "게으른즈 온라인 작업실에 오신 걸 환영해요",
   "지각비는 전액 공동 간식비·개근 보너스로 쓰여요",
   "오늘도 시간 많다고 방심하지 말기",
   "50분 집중 · 10분 휴식 · 끝나면 목표 ○△× 체크",
@@ -109,6 +123,8 @@ function seedDemo(): BoardRow[] {
     row("daily", "새벽고양이", "자소서 2개 마무리", { condition: "🙂", category: "취준", result: "○" }),
     row("daily", "차분한여우", "토익 RC 파트5", { condition: "😐", category: "공부" }),
     row("rolling", "차분한여우", "늘 먼저 인사해 줘서 고마워요!", {}, "새벽고양이", 4),
+    row("song", "새벽고양이", "편집할 때 이거 틀면 손이 빨라져요", { title: "Sunday Morning", artist: "Maroon 5", color: "#8EC9EE" }, null, 2),
+    row("song", "졸린판다", "코딩용 가사 없는 노래", { title: "Lofi Study Mix", artist: "Various", color: "#F2DD6B" }, null, 6),
   ];
   for (let i = 0; i < 9; i++) rows.push(row("tree", ["새벽고양이", "차분한여우", "졸린판다"][i % 3], "", {}, null, 10 + i));
   return rows;
@@ -138,6 +154,7 @@ export async function addBoard(
   row: { kind: BoardKind; user_name: string; text?: string; target?: string | null; data?: Record<string, unknown>; date?: string }
 ): Promise<{ ok: boolean; message?: string }> {
   const full = {
+    owner_hash: await ownerHash(),
     room_id: roomId,
     kind: row.kind,
     date: row.date ?? today(),
@@ -175,7 +192,88 @@ export async function fetchFeedback(pin: string, roomId: string | null): Promise
     const { data } = await sb.rpc("lazy_admin_feedback", { p_pin: pin, p_room_id: roomId });
     return (data ?? []) as BoardRow[];
   }
-  return lsRead().filter((r) => r.kind === "feedback").sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return lsRead()
+    .filter((r) => r.kind === "feedback" || r.kind === "report")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+/* --- 내 글 고치기 · 거두기 · 신고 · 안 보기 ----------------------------------------- */
+
+const KEY_LS = "lazyz-online-owner-key";
+let hashCache: string | null = null;
+
+function ownerKey() {
+  let k = window.localStorage.getItem(KEY_LS);
+  if (!k) {
+    const a = new Uint8Array(24);
+    crypto.getRandomValues(a);
+    k = Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+    window.localStorage.setItem(KEY_LS, k);
+  }
+  return k;
+}
+
+/** 이 브라우저가 쓴 글 표시용 해시 */
+export async function ownerHash() {
+  if (typeof window === "undefined") return null;
+  if (hashCache) return hashCache;
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ownerKey()));
+  hashCache = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+  return hashCache;
+}
+
+export async function editBoard(roomId: string | null, id: string, text: string) {
+  const t = text.trim().slice(0, 300);
+  const sb = getSupabase();
+  if (sb && roomId) {
+    const { data } = await sb.rpc("lazy_board_edit", { p_id: id, p_key: ownerKey(), p_text: t });
+    return !!data;
+  }
+  const h = await ownerHash();
+  const rows = lsRead();
+  const r = rows.find((x) => x.id === id && x.owner_hash === h);
+  if (!r) return false;
+  r.text = t;
+  lsWrite(rows);
+  return true;
+}
+
+export async function removeBoard(roomId: string | null, id: string) {
+  const sb = getSupabase();
+  if (sb && roomId) {
+    const { data } = await sb.rpc("lazy_board_remove", { p_id: id, p_key: ownerKey() });
+    return !!data;
+  }
+  const h = await ownerHash();
+  const rows = lsRead();
+  const next = rows.filter((x) => !(x.id === id && x.owner_hash === h));
+  lsWrite(next);
+  return next.length !== rows.length;
+}
+
+/** 호스트: 신고된 글 내리기 */
+export async function adminRemove(pin: string, id: string) {
+  const sb = getSupabase();
+  if (sb) {
+    const { data, error } = await sb.rpc("lazy_admin_remove", { p_pin: pin, p_id: id });
+    return !error && !!data;
+  }
+  const rows = lsRead();
+  lsWrite(rows.filter((x) => x.id !== id));
+  return true;
+}
+
+const BLOCK_LS = "lazyz-online-hidden-v1";
+/** 내 화면에서만 숨길 글쓴이 */
+export function hiddenNames(): string[] {
+  try {
+    return JSON.parse(window.localStorage.getItem(BLOCK_LS) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+export function setHiddenNames(names: string[]) {
+  window.localStorage.setItem(BLOCK_LS, JSON.stringify([...new Set(names)].slice(-200)));
 }
 
 /* --- 사진 줄이기 --------------------------------------------------------------------- */

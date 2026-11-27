@@ -7,10 +7,10 @@ import type { KstClock } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 const SOUNDS: { key: Prefs["sound"]; label: string; title: string }[] = [
-  { key: "off", label: "🔇", title: "끄기" },
-  { key: "rain", label: "🌧️", title: "빗소리" },
-  { key: "fire", label: "🔥", title: "장작 타는 소리" },
-  { key: "lofi", label: "🎧", title: "로파이" },
+  { key: "off", label: "끔", title: "소리 끄기" },
+  { key: "rain", label: "비", title: "빗소리" },
+  { key: "fire", label: "장작", title: "장작 타는 소리" },
+  { key: "lofi", label: "로파이", title: "로파이" },
 ];
 
 interface Props {
@@ -37,29 +37,28 @@ export function ControlBar(props: Props) {
     : "--:--:--";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-black/10 bg-[#142A22]/95 text-white backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b-[1.5px] border-ink bg-ink text-paper">
       <div className="mx-auto flex max-w-[1320px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4">
         {/* 브랜드 */}
         <Link href="/" className="flex items-center gap-1.5">
-          <span className="text-[20px]">🐭</span>
-          <span className="font-hand text-[22px] font-bold leading-none text-butter">게으른즈</span>
-          <span className="hidden text-[11px] font-bold text-white/60 md:inline">온라인 작업실</span>
+          <span className="font-serif text-[22px] font-bold leading-none text-paper">게으른즈</span>
+          <span className="hidden border-l border-white/30 pl-1.5 font-mono text-[10.5px] text-white/60 md:inline">온라인 작업실</span>
         </Link>
-        <span className="hidden items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] font-bold text-white/80 sm:inline-flex">
+        <span className="hidden items-center gap-1.5 font-mono text-[10.5px] text-white/70 sm:inline-flex">
           <span className={cn("h-1.5 w-1.5 rounded-full", props.connected ? "dot-live" : "bg-white/40")} />
           {props.online}명 접속 · {props.roomTitle}
         </span>
 
         {/* 타이머 */}
-        <div className="order-3 flex w-full min-w-0 items-center gap-3 rounded-2xl bg-white/[0.07] px-3 py-1.5 lg:order-none lg:w-auto lg:flex-1">
-          <div className="min-w-0">
-            <p className="truncate text-[13.5px] font-extrabold text-butter">{phaseNow?.phase.label ?? "불러오는 중"}</p>
-            <p className="truncate text-[10px] font-semibold text-white/55">
+        <div className="order-3 flex w-full min-w-0 items-center gap-3 rounded-[8px] border border-white/20 px-3 py-1.5 lg:order-none lg:w-auto lg:flex-1">
+          <div className="min-w-[108px]">
+            <p className="truncate font-serif text-[14px] font-bold text-butter">{phaseNow?.phase.label ?? "불러오는 중"}</p>
+            <p className="truncate font-mono text-[10px] text-white/55">
               KST {clockText}
               {props.simulated && " · 시뮬레이션"}
             </p>
           </div>
-          <span className="stat-num ml-auto text-[26px] leading-none sm:text-[28px]">
+          <span className="stat-num ml-auto text-[24px] leading-none sm:text-[26px]">
             {phaseNow ? (key === "after" ? "끝!" : fmtClock(phaseNow.remainSec)) : "--:--"}
           </span>
           <div className="hidden w-[220px] gap-0.5 xl:flex">
@@ -68,7 +67,7 @@ export function ControlBar(props: Props) {
               const passed = phaseNow ? phaseNow.offsetSec >= p.to * 60 : false;
               return (
                 <div key={p.key} style={{ flex: p.to - p.from }} title={`${p.label} ${phaseClock(p.from, startTime)}~`}>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
+                  <div className="h-1.5 overflow-hidden bg-white/15">
                     <div
                       className={cn("h-full", p.badge === "focus" ? "bg-carrot" : "bg-butter")}
                       style={{ width: passed ? "100%" : active ? `${(phaseNow?.progress ?? 0) * 100}%` : "0%" }}
@@ -91,7 +90,7 @@ export function ControlBar(props: Props) {
               rejoin && "animate-pulse ring-2 ring-butter"
             )}
           >
-            📹 <span className="hidden sm:inline">Google Meet</span> 캠방 {rejoin ? "재입장" : "입장"}
+            <span className="hidden sm:inline">Google Meet</span> 캠방 {rejoin ? "재입장" : "입장"} →
           </a>
           <span className={cn("tip", rejoin && "is-open")}>
             ⏱ 무료 Google Meet는 1회 60분 제한이 있어요. 1교시가 끝나는 <b>11:25 휴식 시간</b>에 같은 링크로 다시
@@ -100,7 +99,7 @@ export function ControlBar(props: Props) {
         </div>
 
         {/* 사운드 */}
-        <div className="flex items-center gap-1 rounded-2xl bg-white/[0.07] p-1">
+        <div className="flex items-center overflow-hidden rounded-[8px] border border-white/25">
           {SOUNDS.map((s) => (
             <button
               key={s.key}
@@ -110,8 +109,8 @@ export function ControlBar(props: Props) {
               aria-pressed={prefs.sound === s.key}
               onClick={() => props.onPrefs({ ...prefs, sound: s.key })}
               className={cn(
-                "h-8 w-8 rounded-xl text-[15px] transition",
-                prefs.sound === s.key ? "bg-butter" : "hover:bg-white/10"
+                "h-8 border-r border-white/20 px-2.5 text-[12px] font-bold transition",
+                prefs.sound === s.key ? "bg-butter text-ink" : "text-white/80 hover:bg-white/10"
               )}
             >
               {s.label}
@@ -133,10 +132,10 @@ export function ControlBar(props: Props) {
         <button
           type="button"
           onClick={() => props.onPrefs({ ...prefs, theme: prefs.theme === "forest" ? "night" : "forest" })}
-          className="h-10 whitespace-nowrap rounded-2xl bg-white/[0.07] px-3 text-[12px] font-bold hover:bg-white/15"
+          className="h-10 whitespace-nowrap rounded-[8px] border border-white/25 px-3 text-[12px] font-bold hover:bg-white/10"
           title="테마 전환"
         >
-          {prefs.theme === "forest" ? "🌿 숲속 산사" : "📚 심야 독서실"}
+          {prefs.theme === "forest" ? "낮 · 숲속 산사" : "밤 · 심야 독서실"}
         </button>
 
         <Link href="/admin/" className="hidden text-[11.5px] font-bold text-white/55 hover:text-white md:inline">
@@ -147,7 +146,7 @@ export function ControlBar(props: Props) {
       {props.demoControls && (
         <div className="border-t border-white/10 bg-black/20">
           <div className="no-scrollbar mx-auto flex max-w-[1320px] items-center gap-1.5 overflow-x-auto px-3 py-1.5 text-[10.5px] sm:px-4">
-            <span className="flex-none font-bold text-white/50">🧪 데모 교시 전환</span>
+            <span className="flex-none font-mono text-white/50">DEMO · 교시 전환</span>
             {[
               { label: "오픈 전", t: "10:20:00" },
               { label: "입장", t: "10:26:00" },
@@ -163,7 +162,7 @@ export function ControlBar(props: Props) {
                 key={b.t}
                 type="button"
                 onClick={() => props.onSim(b.t)}
-                className="flex-none rounded-full border border-white/15 px-2 py-0.5 font-bold text-white/80 hover:bg-white/10"
+                className="flex-none rounded-[5px] border border-white/20 px-2 py-0.5 font-bold text-white/80 hover:bg-white/10"
               >
                 {b.label}
               </button>
@@ -171,7 +170,7 @@ export function ControlBar(props: Props) {
             <button
               type="button"
               onClick={() => props.onSim(null)}
-              className="flex-none rounded-full bg-white/15 px-2 py-0.5 font-bold text-white"
+              className="flex-none rounded-[5px] bg-butter px-2 py-0.5 font-bold text-ink"
             >
               실제 시간
             </button>

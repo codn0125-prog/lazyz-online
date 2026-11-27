@@ -72,6 +72,8 @@ export interface AvatarState {
   hat?: string;
   /** 책상 소품 키 */
   props?: string[];
+  /** 누가 건넨 커피 (있으면 책상에 테이크아웃 컵) */
+  cup?: string;
 }
 
 export interface RemoteAvatar extends AvatarState {
@@ -91,7 +93,7 @@ export interface RemoteAvatar extends AvatarState {
 /** 인사 · 쪽지 (실시간 전송만, 저장 안 함) */
 export interface SocialEvent {
   id: string;
-  kind: "wave" | "bow" | "note" | "stretch";
+  kind: "wave" | "bow" | "note" | "stretch" | "coffee" | "poke";
   from: string;
   fromName: string;
   /** null = 방 전체 */

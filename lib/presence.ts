@@ -106,6 +106,15 @@ function makeNpcs(): RemoteAvatar[] {
 
 /* --- 훅 ----------------------------------------------------------------------------- */
 
+export const EMOTE: Record<SocialEvent["kind"], string> = {
+  wave: "👋",
+  bow: "🙇",
+  stretch: "🙆",
+  coffee: "☕",
+  poke: "🔔",
+  note: "✉️",
+};
+
 const NPC_NOTE_REPLIES = [
   "쪽지 고마워요! 같이 끝까지 가요 💪",
   "저도 오늘 할 일 다 하고 갈게요 🙌",
@@ -132,7 +141,7 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean, onSocia
     if (ev.from === clientIdRef.current) return;
     const r = remotesRef.current.get(ev.from);
     if (r && ev.kind !== "note") {
-      r.emote = ev.kind === "wave" ? "👋" : ev.kind === "bow" ? "🙇" : "🙆";
+      r.emote = EMOTE[ev.kind] ?? "👋";
       r.emoteUntil = Date.now() + 3200;
     }
     if (ev.to === null || ev.to === clientIdRef.current) onSocialRef.current?.(ev);
@@ -364,7 +373,7 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean, onSocia
         window.setTimeout(() => {
           receive({
             id: `${ev.id}-r`,
-            kind: kind === "note" ? "note" : kind === "stretch" ? "wave" : kind,
+            kind: kind === "note" ? "note" : kind === "bow" ? "bow" : kind === "coffee" ? "coffee" : "wave",
             from: target.id,
             fromName: target.userName,
             to: clientId,

@@ -279,3 +279,9 @@ begin
 end $$;
 revoke all on function public.lazy_admin_feedback(text, uuid) from public;
 grant execute on function public.lazy_admin_feedback(text, uuid) to anon, authenticated;
+
+-- ---------------------------------------------------------------------------------
+-- 이어서: supabase/migrations/002_board_owner.sql 도 함께 실행하세요
+--         (내 글 고치기·거두기, 신고, 오늘의 노동요)
+-- ---------------------------------------------------------------------------------
+

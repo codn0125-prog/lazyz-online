@@ -91,17 +91,17 @@ export function RoomTabs(props: Props) {
     if (t === "me") props.onReadInbox();
   }
 
-  const items: { key: Tab | "lamp"; icon: string; label: string; dot?: boolean }[] = [
-    { key: "study", icon: "📒", label: "공부" },
-    { key: "deco", icon: "🎀", label: "꾸미기" },
-    { key: "lamp", icon: props.lamp ? "💡" : "🔌", label: props.lamp ? "스탠드 켜짐" : "스탠드" },
-    { key: "room", icon: "🏠", label: "방" },
-    { key: "me", icon: "🐭", label: "나", dot: props.unread > 0 },
+  const items: { key: Tab | "lamp"; no: string; label: string; dot?: boolean }[] = [
+    { key: "study", no: "01", label: "공부" },
+    { key: "deco", no: "02", label: "꾸미기" },
+    { key: "lamp", no: "03", label: props.lamp ? "스탠드 켜짐" : "스탠드" },
+    { key: "room", no: "04", label: "방" },
+    { key: "me", no: "05", label: "나", dot: props.unread > 0 },
   ];
 
   return (
     <>
-      <nav className="mt-2 flex items-center justify-center gap-1 rounded-2xl border border-black/10 bg-[#142A22] p-1.5 text-white shadow-lift">
+      <nav className="mt-3 flex items-stretch overflow-hidden rounded-[10px] border-[1.5px] border-ink bg-paper shadow-card">
         {items.map((it) => {
           const active = it.key === "lamp" ? props.lamp : tab === it.key;
           return (
@@ -116,13 +116,13 @@ export function RoomTabs(props: Props) {
                 props.onLamp(!props.lamp);
               }}
               className={cn(
-                "relative flex min-w-[58px] flex-1 flex-col items-center rounded-xl px-1 py-1.5 text-[10.5px] font-bold transition sm:max-w-[110px]",
-                active ? (it.key === "lamp" ? "bg-butter text-ink" : "bg-white/15") : "hover:bg-white/10"
+                "relative flex min-w-[58px] flex-1 items-center justify-center gap-1.5 border-r-[1.5px] border-ink px-1 py-2.5 text-[13px] font-bold transition last:border-r-0",
+                active ? (it.key === "lamp" ? "bg-butter text-ink" : "bg-ink text-paper") : "hover:bg-[#ECE6D8]"
               )}
             >
-              <span className="text-[17px] leading-none">{it.icon}</span>
-              <span className="mt-0.5 whitespace-nowrap">{it.label}</span>
-              {it.dot && <span className="absolute right-3 top-1 h-2 w-2 rounded-full bg-carrot" />}
+              <span className="hidden font-mono text-[10px] opacity-60 sm:inline">{it.no}</span>
+              <span className="whitespace-nowrap">{it.label}</span>
+              {it.dot && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-carrot" />}
             </button>
           );
         })}
@@ -130,7 +130,7 @@ export function RoomTabs(props: Props) {
           <button
             type="button"
             onClick={() => open("study")}
-            className="ml-1 whitespace-nowrap rounded-xl bg-carrot px-2 py-2 text-[11.5px] font-extrabold tabular-nums"
+            className="whitespace-nowrap border-l-[1.5px] border-ink bg-carrot px-3 py-2 font-mono text-[12px] font-semibold text-white"
             title="내 타이머"
           >
             ⏱ {String(Math.floor(left / 60)).padStart(2, "0")}:{String(left % 60).padStart(2, "0")}
@@ -144,7 +144,7 @@ export function RoomTabs(props: Props) {
             role="dialog"
             aria-label="작업실 메뉴"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[82vh] w-full max-w-[520px] animate-rise overflow-y-auto rounded-t-[26px] bg-paper p-4 shadow-lift sm:rounded-[26px]"
+            className="max-h-[82vh] w-full max-w-[520px] animate-rise overflow-y-auto rounded-t-[12px] bg-paper p-4 shadow-lift sm:rounded-[10px]"
           >
             <div className="mb-3 flex items-center justify-between">
               <div className="flex gap-1">
@@ -181,8 +181,8 @@ export function RoomTabs(props: Props) {
 
 function Section({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
   return (
-    <section className="mb-4 rounded-2xl border border-line bg-white/60 p-3">
-      <h3 className="text-[13.5px] font-extrabold">{title}</h3>
+    <section className="mb-4 border-t-[1.5px] border-ink pt-3">
+      <h3 className="text-[15px] font-bold">{title.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u, "")}</h3>
       {sub && <p className="mb-2 text-[11px] font-semibold text-sub">{sub}</p>}
       {!sub && <div className="mb-2" />}
       {children}
@@ -467,7 +467,7 @@ function RoomPanel(p: Props & { close: () => void }) {
 
   return (
     <div>
-      <div className="mb-3 rounded-2xl bg-[#142A22] px-4 py-3 text-white">
+      <div className="mb-3 rounded-2xl bg-[#1E1C19] px-4 py-3 text-white">
         <p className="text-[12px] font-bold text-white/60">{p.roomTitle}</p>
         <p className="text-[16px] font-extrabold">
           지금 {p.people.length}명 · 오늘 다 같이 <span className="text-butter">{hh}:{mm}</span>

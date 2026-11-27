@@ -18,7 +18,7 @@ import type { SocialEvent } from "@/lib/types";
 const World3D = dynamic(() => import("@/components/World3D"), {
   ssr: false,
   loading: () => (
-    <div className="relative h-[520px] w-full overflow-hidden rounded-[20px]">
+    <div className="relative h-[520px] w-full overflow-hidden rounded-[10px]">
       <Loading3D />
     </div>
   ),
@@ -41,7 +41,7 @@ import {
   type Prefs,
 } from "@/lib/data";
 import { AVATAR_COLORS } from "@/lib/draw";
-import { usePresence } from "@/lib/presence";
+import { EMOTE, usePresence } from "@/lib/presence";
 import { saveLazyCard } from "@/lib/share-card";
 import { playSound, setVolume } from "@/lib/sound";
 import {
@@ -125,6 +125,7 @@ export default function RoomPage() {
   const [dm, setDm] = useState("");
   const [roomNote, setRoomNote] = useState<RoomNote | null>(null);
   const [inviter, setInviter] = useState<string | null>(null);
+  const [cup, setCup] = useState<{ from: string; until: number } | null>(null);
   const [boardKey, setBoardKey] = useState(0);
   const [guideOpen, setGuideOpen] = useState(false);
   const [notifyOn, setNotifyOn] = useState(false);
@@ -231,8 +232,9 @@ export default function RoomPage() {
       wish: myWish || undefined,
       hat: life.hat,
       props: life.props,
+      cup: cup && now && cup.until > now.getTime() ? cup.from : undefined,
     };
-  }, [entered, profile.userName, profile.todoText, profile.color, seatIndex, badge, checkin?.todo_text, life.activity, lamp, sitSince, myPlan, myWish, life.hat, life.props]);
+  }, [entered, profile.userName, profile.todoText, profile.color, seatIndex, badge, checkin?.todo_text, life.activity, lamp, sitSince, myPlan, myWish, life.hat, life.props, cup, now && cup ? now.getTime() > cup.until : false]);
 
   const onSocial = useCallback(
     (ev: SocialEvent) => {
@@ -240,6 +242,12 @@ export default function RoomPage() {
         setInbox((l) => [ev, ...l].slice(0, 50));
         setUnread((n) => n + 1);
         toast(`✉️ ${ev.fromName}님 쪽지 · ${ev.text ?? ""}`, "info");
+      } else if (ev.kind === "coffee") {
+        setCup({ from: ev.fromName, until: Date.now() + 40 * 60000 });
+        toast(`☕ ${ev.fromName}님이 커피를 건넸어요. 책상에 올려 뒀어요`);
+      } else if (ev.kind === "poke") {
+        ding();
+        toast(`🔔 ${ev.fromName}님이 톡 깨웠어요. 졸지 말고 힘내요!`, "info");
       } else if (ev.kind === "wave") toast(`👋 ${ev.fromName}님이 ${ev.to ? "나에게" : ""} 손을 흔들었어요`, "info");
       else if (ev.kind === "bow") toast(`🙇 ${ev.fromName}님이 꾸벅 인사했어요`, "info");
       else toast(`🙆 ${ev.fromName}님이 기지개를 켜요 · 같이 몸 풀어요`, "info");
@@ -251,10 +259,39 @@ export default function RoomPage() {
   function social(kind: SocialEvent["kind"], to: string | null, text?: string) {
     if (!mineState) return;
     sendSocial(kind, to, text);
-    if (kind !== "note") setMyEmote({ e: kind === "wave" ? "👋" : kind === "bow" ? "🙇" : "🙆", until: Date.now() + 3200 });
+    if (kind !== "note") setMyEmote({ e: EMOTE[kind], until: Date.now() + 3200 });
     if (kind === "wave" && !to) toast("방 전체에 손을 흔들었어요 👋", "info");
     if (kind === "bow" && !to) toast("모두에게 꾸벅 인사했어요 🙇", "info");
   }
+
+  /* 새로고침해도 30분 안이면 앉아 있던 자리로 */
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!restored.current) return;
+    try {
+      window.sessionStorage.setItem("lazyz-online-seat", JSON.stringify({ i: seatIndex, at: Date.now() }));
+    } catch {
+      /* ignore */
+    }
+  }, [seatIndex]);
+  useEffect(() => {
+    if (restored.current || !mineState || !clientId) return;
+    restored.current = true;
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem("lazyz-online-seat") ?? "null") as { i: number; at: number } | null;
+      if (saved && saved.i >= 0 && Date.now() - saved.at < 30 * 60000) {
+        window.setTimeout(() => {
+          const taken = [...remotesRef.current.values()].some((r) => r.seatIndex === saved.i);
+          if (taken) return;
+          setSeatIndex(saved.i);
+          toast("다시 오셨네요. 앉아 있던 자리로 돌아왔어요 🪑", "info");
+        }, 2500);
+      }
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mineState?.userName, clientId]);
 
   /* 스탠드: 책상에 앉으면 켜지고, 일어나면 꺼져요 */
   useEffect(() => {
@@ -360,6 +397,7 @@ export default function RoomPage() {
         wish: mineState.wish,
         hat: mineState.hat,
         props: mineState.props,
+        cup: mineState.cup,
         emote: myEmote && myEmote.until > nowMs ? myEmote.e : undefined,
       }
     : null;
@@ -471,14 +509,14 @@ export default function RoomPage() {
       />
 
       {/* 공지 띠 */}
-      <div className="border-b border-black/10 bg-ink text-butter">
-        <div className="mx-auto flex max-w-[1320px] items-center gap-2 px-3 py-1 text-[11.5px] font-extrabold sm:px-4">
+      <div className="border-b-[1.5px] border-ink bg-butter text-ink">
+        <div className="mx-auto flex max-w-[1320px] items-center gap-2 px-3 py-1 font-mono text-[11.5px] font-semibold sm:px-4">
           <div className="relative flex-1 overflow-hidden whitespace-nowrap">
-            <div className="inline-block animate-[ticker_38s_linear_infinite] pl-[100%]">{[...NOTICES, room?.title ? `지금 ${room.title} 진행 중` : ""].filter(Boolean).join("   ★   ")}</div>
+            <div className="inline-block animate-[ticker_38s_linear_infinite] pl-[100%]">{[...NOTICES, room?.title ? `지금 ${room.title} 진행 중` : ""].filter(Boolean).join("   /   ")}</div>
           </div>
           <button
             type="button"
-            className="flex-none rounded-full bg-white/10 px-2 py-0.5 text-white hover:bg-white/20"
+            className="flex-none border-l-[1.5px] border-ink pl-2 hover:underline"
             onClick={async () => {
               if (typeof Notification === "undefined") return toast("이 브라우저는 알림을 지원하지 않아요", "info");
               const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
@@ -486,9 +524,9 @@ export default function RoomPage() {
               toast(p === "granted" ? (notifyOn ? "교시 알림을 껐어요" : "교시가 바뀌면 알려 드릴게요 🔔") : "브라우저 알림이 막혀 있어요. 소리·화면 알림만 울려요", "info");
             }}
           >
-            {notifyOn ? "🔔 알림 켜짐" : "🔕 교시 알림"}
+            {notifyOn ? "교시 알림 켜짐" : "교시 알림 받기"}
           </button>
-          <button type="button" className="flex-none rounded-full bg-butter px-2 py-0.5 text-ink" onClick={() => setGuideOpen(true)}>
+          <button type="button" className="flex-none border-l-[1.5px] border-ink pl-2 hover:underline" onClick={() => setGuideOpen(true)}>
             처음 왔어요?
           </button>
         </div>
@@ -498,21 +536,21 @@ export default function RoomPage() {
         {/* ---- 맵 ---- */}
         <section className="min-w-0">
           {phaseNow?.phase.key === "break" && (
-            <p className="mb-2 rounded-xl bg-butter px-3 py-2 text-[12.5px] font-bold text-ink">
+            <p className="mb-2 border-l-4 border-ink bg-butter px-3 py-2 text-[12.5px] font-bold text-ink">
               ☕ 휴식 시간이에요 · 무료 Meet 60분 제한 때문에 끊겼다면 위 버튼으로 <b>재입장</b>해 주세요.
             </p>
           )}
           {inviter && (
-            <p className="mb-2 flex items-center gap-2 rounded-xl bg-[#DFF1FB] px-3 py-2 text-[12.5px] font-bold text-ink">
-              💌 {inviter}님이 같이 앉자고 불렀어요 · 지금 {onlineCount}명 같이 있어요
+            <p className="mb-2 flex items-center gap-2 border-l-4 border-sky bg-paper px-3 py-2 text-[12.5px] font-bold text-ink">
+              {inviter}님이 같이 앉자고 불렀어요 · 지금 {onlineCount}명 같이 있어요
               <button type="button" className="ml-auto text-sub" onClick={() => setInviter(null)} aria-label="닫기">
                 ✕
               </button>
             </p>
           )}
           {roomNote && entered && (
-            <p className="mb-2 flex items-center gap-2 rounded-xl bg-[#FFF1C9] px-3 py-2 text-[12.5px] font-semibold text-ink">
-              ✍️ 누군가 남긴 한마디 · “{roomNote.text}”
+            <p className="mb-2 flex items-center gap-2 border-l-4 border-butter bg-paper px-3 py-2 text-[12.5px] font-semibold text-ink">
+              누군가 남긴 한마디 — “{roomNote.text}”
               <button type="button" className="ml-auto text-sub" onClick={() => setRoomNote(null)} aria-label="닫기">
                 ✕
               </button>
@@ -528,11 +566,11 @@ export default function RoomPage() {
                 onClick={() => changePrefs({ ...prefs, view: v })}
                 className={
                   prefs.view === v
-                    ? "rounded-full bg-ink px-2.5 py-1 text-white"
-                    : "rounded-full border border-line px-2.5 py-1 text-sub hover:bg-black/5"
+                    ? "rounded-[6px] border-[1.5px] border-ink bg-ink px-2.5 py-1 text-paper"
+                    : "rounded-[6px] border-[1.5px] border-ink/30 px-2.5 py-1 text-sub hover:border-ink"
                 }
               >
-                {v === "3d" ? "🧊 3D" : "🟫 2D (가벼움)"}
+                {v === "3d" ? "3D" : "2D · 가벼움"}
               </button>
             ))}
           </div>
@@ -597,15 +635,16 @@ export default function RoomPage() {
               nameRef.current?.focus();
             }}
           />
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11.5px] font-semibold text-sub">
-            <span>✏️ 자습존 책상 = 🔥 집중중 (교시 중)</span>
-            <span>🛋 라운지 = ☕ 휴식중</span>
-            <span>📋 보드 클릭 = 규칙·랭킹</span>
-            <span>🎤 단상 클릭 = 호스트 공지</span>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 font-mono text-[11px] text-sub">
+            <span>책상 = 집중</span>
+            <span>라운지 = 휴식</span>
+            <span>보드 = 규칙·랭킹</span>
+            <span>단상 = 호스트 공지</span>
+            <span>쥐를 누르면 인사·커피·쪽지</span>
           </div>
           {!isSupabaseConfigured && (
-            <p className="mt-3 rounded-xl border border-dashed border-[#DCCDB4] bg-[#FBF5EA] px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#8A7458]">
-              🧪 데모 모드 · Supabase 키가 없어 기록은 이 브라우저에만 저장되고, 같은 브라우저의 다른 탭과만 실시간으로
+            <p className="mt-3 border-l-4 border-line bg-paper px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#8A7458]">
+              데모 모드 — Supabase 키가 없어 기록은 이 브라우저에만 저장되고, 같은 브라우저의 다른 탭과만 실시간으로
               보여요. 이웃 6명은 가상 NPC예요. 위의 <b>데모 교시 전환</b> 버튼으로 시간대를 바꿔 테스트할 수 있어요.
             </p>
           )}
@@ -630,7 +669,7 @@ export default function RoomPage() {
             {!checkin ? (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[15px] font-extrabold">{entered ? "오늘 출석 체크" : "작업실 입장"}</h2>
+                  <h2 className="text-[17px] font-bold">{entered ? "오늘 출석 체크" : "작업실 입장"}</h2>
                   <span className={cn("rounded-full px-2 py-0.5 text-[10.5px] font-extrabold", statusTone[predicted])}>
                     지금 출석하면 {CHECKIN_LABEL[predicted]}
                   </span>
@@ -679,7 +718,7 @@ export default function RoomPage() {
                 <div className="mt-3 flex gap-2">
                   {!entered && (
                     <button type="button" onClick={enter} className="btn btn-line h-12 flex-1 text-[13.5px]">
-                      🚪 입장만
+                      입장만
                     </button>
                   )}
                   <button
@@ -688,7 +727,7 @@ export default function RoomPage() {
                     disabled={busy || !room}
                     className="btn btn-primary h-12 flex-[2] text-[14.5px]"
                   >
-                    ⏰ {busy ? "기록 중…" : "출석 체크"}
+                    {busy ? "기록 중…" : "출석 체크"}
                   </button>
                 </div>
                 <p className="mt-2 text-[10.5px] leading-relaxed text-[#A08D76]">
@@ -748,7 +787,7 @@ export default function RoomPage() {
           {/* 내 보증금 */}
           <section className="card p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-[14px] font-extrabold">내 보증금</h2>
+              <h2 className="text-[17px] font-bold">내 보증금</h2>
               <span className="text-[10.5px] font-bold text-sub">{room?.title}</span>
             </div>
             {profile.userName.trim() ? (
@@ -800,7 +839,7 @@ export default function RoomPage() {
           {/* 오늘의 출석부 */}
           <section className="card p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-[14px] font-extrabold">오늘의 출석부</h2>
+              <h2 className="text-[17px] font-bold">오늘의 출석부</h2>
               <span className="text-[11px] font-bold text-sub">
                 {todayBoard.length}명 · 완주 {todayBoard.filter((b) => b.is_completed).length}
               </span>
@@ -853,6 +892,12 @@ export default function RoomPage() {
                   <button type="button" className="btn btn-soft h-9 px-3 text-[12.5px]" onClick={() => { social("bow", picked.id); toast(`${picked.userName}님에게 꾸벅 🙇`, "info"); }}>
                     🙇 꾸벅
                   </button>
+                  <button type="button" className="btn btn-soft h-9 px-3 text-[12.5px]" onClick={() => { social("coffee", picked.id); toast(`${picked.userName}님에게 커피를 건넸어요 ☕`); }}>
+                    ☕ 커피 건네기
+                  </button>
+                  <button type="button" className="btn btn-soft h-9 px-3 text-[12.5px]" onClick={() => { social("poke", picked.id); toast(`${picked.userName}님을 톡 깨웠어요 🔔`, "info"); }}>
+                    🔔 깨우기
+                  </button>
                 </div>
                 <form
                   className="mt-3"
@@ -884,7 +929,7 @@ export default function RoomPage() {
         )}
       </Modal>
 
-      <Modal open={guideOpen} onClose={() => setGuideOpen(false)} title="🐭 처음 왔어요? 사용법">
+      <Modal open={guideOpen} onClose={() => setGuideOpen(false)} title="처음 왔어요? 사용법">
         <ol className="list-decimal space-y-2 pl-5 text-[13px] font-semibold leading-relaxed">
           <li>오른쪽에 <b>닉네임</b>과 <b>오늘 할 일 1줄</b>을 적고 <b>출석 체크</b>해요. 10:30:59까지 출석이면 지각비 0원!</li>
           <li>위의 <b>Google Meet 캠방 입장</b>으로 캠을 켜요. 무료 Meet는 60분 제한이라 11:25 휴식 때 같은 링크로 다시 들어와요.</li>
@@ -984,6 +1029,30 @@ function chime() {
       o.stop(t + 0.55);
     });
     window.setTimeout(() => void ctx.close(), 1500);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 깨우기 알림 소리 (목탁처럼 짧게 두 번) */
+function ding() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    [0, 0.22].forEach((d) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "triangle";
+      o.frequency.value = 520;
+      const t = ctx.currentTime + d;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.2);
+    });
+    window.setTimeout(() => void ctx.close(), 800);
   } catch {
     /* ignore */
   }

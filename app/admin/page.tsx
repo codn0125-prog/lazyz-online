@@ -23,7 +23,7 @@ import {
 } from "@/lib/time";
 import { CHECKIN_LABEL, DEPOSIT, type LazyCheckin, type LazyRoom } from "@/lib/types";
 import { cn, won } from "@/lib/utils";
-import { fetchFeedback, type BoardRow } from "@/lib/board";
+import { adminRemove, fetchFeedback, type BoardRow } from "@/lib/board";
 
 const cellView: Record<SettleCell, { label: string; cls: string }> = {
   present: { label: "✓", cls: "bg-mint-soft text-mint-deep" },
@@ -424,7 +424,9 @@ function Stat({ label, value, tone, sub }: { label: string; value: string; tone?
 
 /** 게으른즈에 바라는 점 (호스트만) */
 function FeedbackList({ pin, roomId }: { pin: string; roomId: string | null }) {
+  const toast = useToast();
   const [rows, setRows] = useState<BoardRow[] | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     fetchFeedback(pin, roomId)
@@ -433,10 +435,10 @@ function FeedbackList({ pin, roomId }: { pin: string; roomId: string | null }) {
     return () => {
       alive = false;
     };
-  }, [pin, roomId]);
+  }, [pin, roomId, tick]);
   return (
     <section className="card mt-4 p-4 sm:p-5">
-      <h2 className="section-title">💌 게으른즈에 바라는 점</h2>
+      <h2 className="section-title">바라는 점 · 신고</h2>
       {!rows ? (
         <p className="text-[13px] text-sub">불러오는 중…</p>
       ) : rows.length === 0 ? (
@@ -445,6 +447,25 @@ function FeedbackList({ pin, roomId }: { pin: string; roomId: string | null }) {
         <ul className="divide-y divide-line">
           {rows.map((r) => (
             <li key={r.id} className="py-2 text-[13px]">
+              {r.kind === "report" && (
+                <p className="mb-0.5 flex items-center gap-2 text-[11px] font-extrabold text-carrot">
+                  신고 · {String(r.data.reason ?? "")}
+                  {r.target && (
+                    <button
+                      type="button"
+                      className="btn btn-line h-7 px-2 text-[11px]"
+                      onClick={async () => {
+                        if (!window.confirm("신고된 글을 내릴까요?")) return;
+                        const ok = await adminRemove(pin, r.target!);
+                        toast(ok ? "글을 내렸어요" : "이미 없거나 내리지 못했어요", ok ? "ok" : "warn");
+                        setTick((t) => t + 1);
+                      }}
+                    >
+                      글 내리기
+                    </button>
+                  )}
+                </p>
+              )}
               <p className="font-semibold">{r.text}</p>
               <p className="text-[11px] text-sub">
                 {r.user_name} · {new Date(r.created_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}

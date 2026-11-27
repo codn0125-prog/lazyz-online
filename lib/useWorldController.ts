@@ -28,6 +28,7 @@ export interface MeAvatar {
   wish?: string;
   hat?: string;
   props?: string[];
+  cup?: string;
   /** 지금 머리 위에 뜬 이모트 */
   emote?: string;
 }

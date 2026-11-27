@@ -215,7 +215,7 @@ export function WorldCanvas(props: WorldProps) {
   const seated = props.seatIndex >= 0;
 
   return (
-    <div ref={wrapRef} className="relative w-full overflow-hidden rounded-[20px] border border-black/10 shadow-lift">
+    <div ref={wrapRef} className="relative w-full overflow-hidden rounded-[10px] border border-black/10 shadow-lift">
       <canvas
         ref={canvasRef}
         onClick={onClick}

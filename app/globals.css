@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 :root {
-  --cream: #fbf3e4;
-  --ink: #2a211a;
+  --cream: #f3efe6;
+  --ink: #1e1c19;
 }
 
 * {
@@ -13,61 +13,77 @@
 
 html,
 body {
-  background: #f3e7d2;
+  background: #f3efe6;
 }
 
+/* 공책 줄 */
 body {
-  background-image: radial-gradient(#e4d4b8 1px, transparent 1px);
-  background-size: 20px 20px;
+  background-image: repeating-linear-gradient(0deg, transparent 0 31px, rgba(30, 28, 25, 0.05) 31px 32px);
   color: var(--ink);
-  font-feature-settings: "tnum" on, "ss01" on;
+  font-feature-settings: "tnum" on;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  letter-spacing: -0.005em;
+}
+
+h1,
+h2,
+h3 {
+  font-family: "Gowun Batang", "Nanum Myeongjo", serif;
+  letter-spacing: -0.01em;
 }
 
 ::selection {
-  background: #ffd75e;
-  color: #2a211a;
+  background: #ebd35c;
+  color: #1e1c19;
 }
 
 @layer components {
   .card {
-    @apply rounded-[22px] border border-line bg-paper;
-    box-shadow: 0 3px 0 0 #efe4d2;
+    @apply rounded-[10px] border-[1.5px] border-ink bg-paper;
+    box-shadow: 3px 3px 0 0 #1e1c19;
   }
   .btn {
-    @apply inline-flex select-none items-center justify-center gap-1.5 rounded-2xl font-bold transition active:translate-y-[1px] active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex select-none items-center justify-center gap-1.5 rounded-[8px] border-[1.5px] border-ink font-bold transition active:translate-x-[1px] active:translate-y-[1px] disabled:pointer-events-none disabled:opacity-50;
   }
   .btn-primary {
     @apply bg-carrot text-white;
-    box-shadow: 0 3px 0 0 #d64e17;
+    box-shadow: 2px 2px 0 0 #1e1c19;
+  }
+  .btn-primary:active,
+  .btn-ink:active {
+    box-shadow: 1px 1px 0 0 #1e1c19;
   }
   .btn-ink {
-    @apply bg-ink text-[#fff6e7];
-    box-shadow: 0 3px 0 0 #14100c;
+    @apply bg-ink text-paper;
+    box-shadow: 2px 2px 0 0 #8a8273;
   }
   .btn-soft {
-    @apply bg-[#f4ead9] text-ink;
+    @apply bg-[#ECE6D8] text-ink;
   }
   .btn-line {
-    @apply border border-line bg-paper text-ink;
+    @apply bg-paper text-ink;
   }
   .label {
     @apply text-[12.5px] font-bold text-sub;
   }
   .field {
-    @apply w-full rounded-2xl border border-line bg-paper px-3.5 py-3 text-[15px] font-semibold text-ink outline-none transition placeholder:font-medium placeholder:text-[#b9a88f] focus:border-carrot focus:ring-4 focus:ring-carrot/10;
+    @apply w-full rounded-[8px] border-[1.5px] border-ink/25 bg-white px-3.5 py-3 text-[15px] font-semibold text-ink outline-none transition placeholder:font-medium placeholder:text-[#a59d8e] focus:border-ink;
   }
   .section-title {
-    @apply text-[17px] font-extrabold tracking-[-0.01em] text-ink;
+    @apply font-serif text-[18px] font-bold tracking-[-0.01em] text-ink;
   }
   .stat-num {
-    @apply font-extrabold tracking-[-0.03em] tabular-nums;
+    @apply font-mono font-semibold tracking-[-0.04em] tabular-nums;
+  }
+  /* 형광펜 밑줄 */
+  .marker {
+    background: linear-gradient(transparent 58%, rgba(235, 211, 92, 0.75) 58%);
   }
 }
 
 .dot-live {
-  @apply inline-block h-2 w-2 rounded-full bg-mint;
+  @apply inline-block h-2 w-2 rounded-full bg-[#5BD48A];
   animation: pulseDot 2s infinite;
 }
 
@@ -99,7 +115,7 @@ body {
 }
 
 .tip {
-  @apply pointer-events-none invisible absolute right-0 top-full z-50 mt-2 w-[250px] max-w-[calc(100vw-24px)] rounded-xl sm:left-1/2 sm:right-auto sm:-translate-x-1/2 bg-ink px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#fff6e7] opacity-0 shadow-lift transition;
+  @apply pointer-events-none invisible absolute right-0 top-full z-50 mt-2 w-[250px] max-w-[calc(100vw-24px)] rounded-[8px] border-[1.5px] border-ink sm:left-1/2 sm:right-auto sm:-translate-x-1/2 bg-ink px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#fff6e7] opacity-0 shadow-lift transition;
 }
 .group:hover .tip,
 .group:focus-within .tip,

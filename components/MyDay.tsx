@@ -76,15 +76,15 @@ export function MyDay(p: Props) {
   return (
     <section className="card p-4">
       <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-[14px] font-extrabold">📒 나의 하루</h2>
+        <h2 className="text-[17px] font-bold">나의 하루</h2>
         <button type="button" className="text-[11.5px] font-extrabold text-carrot" onClick={() => p.myRow && saveWeekSettleCard(p.me, p.dates, p.myRow).then((ok) => p.toast(ok ? "이번 주 결산 카드를 저장했어요 📸" : "저장에 실패했어요", ok ? "ok" : "warn"))}>
-          🧾 이번 주 결산 카드
+          이번 주 결산 카드 ↓
         </button>
       </div>
 
       {carry && (
         <p className="mb-2 rounded-xl border border-dashed border-[#3E7D3A]/60 bg-[#F0F8EC] px-3 py-2 text-[12px] font-bold">
-          📌 어제의 내가 남긴 오늘 첫 50분 할 일: <span className="text-[#2E6B2A]">{carry}</span>
+          어제의 내가 남긴 오늘 첫 50분 할 일: <span className="text-[#2E6B2A]">{carry}</span>
         </p>
       )}
 
@@ -103,7 +103,7 @@ export function MyDay(p: Props) {
         ))}
       </Row>
       <label className="mt-2 block">
-        <span className="text-[11.5px] font-bold text-sub">🎯 오늘 목표 (하나만, 끝나면 ○△×)</span>
+        <span className="text-[11.5px] font-bold text-sub">오늘 목표 (하나만, 끝나면 ○△×)</span>
         <input
           value={goal}
           maxLength={80}
@@ -133,10 +133,10 @@ export function MyDay(p: Props) {
         ))}
       </Row>
       <label className="mt-2 block">
-        <span className="text-[11.5px] font-bold text-sub">📌 내일 첫 50분에 할 일 (내일 아침 나에게 보여요)</span>
+        <span className="text-[11.5px] font-bold text-sub">내일 첫 50분에 할 일 (내일 아침 나에게 보여요)</span>
         <input value={d.next ?? ""} maxLength={60} onChange={(e) => set({ next: e.target.value })} placeholder="예) 어제 하던 썸네일 마무리" className="field mt-0.5 h-9 w-full text-[13px]" />
       </label>
-      <Row label={`📅 내일 ${tomorrow.label} 올 거예요?`}>
+      <Row label={`내일 ${tomorrow.label} 올 거예요?`}>
         {RSVP.map((r) => (
           <Pill key={r} on={d.rsvp === r} onClick={() => set({ rsvp: r })}>
             {r}
@@ -144,7 +144,7 @@ export function MyDay(p: Props) {
         ))}
       </Row>
       <button type="button" onClick={save} className={cn("btn mt-3 h-10 w-full text-[13px]", dirty ? "btn-primary" : "btn-soft")}>
-        {dirty ? "💾 저장하기" : "저장됨 ✓"}
+        {dirty ? "저장하기" : "저장됨 ✓"}
       </button>
     </section>
   );
@@ -188,7 +188,7 @@ async function saveWeekSettleCard(name: string, dates: string[], row: SettleRow)
   if (!c) return false;
   c.fillStyle = "#FFF8EC";
   c.fillRect(0, 0, W, H);
-  c.fillStyle = "#142A22";
+  c.fillStyle = "#1E1C19";
   c.fillRect(0, 0, W, 260);
   c.fillStyle = "#FFD75E";
   c.textAlign = "center";

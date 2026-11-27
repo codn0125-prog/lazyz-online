@@ -16,7 +16,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[88vh] w-full max-w-[560px] animate-rise overflow-y-auto rounded-t-[26px] bg-paper p-5 shadow-lift sm:rounded-[26px]"
+        className="max-h-[88vh] w-full max-w-[560px] animate-rise overflow-y-auto rounded-t-[12px] bg-paper p-5 shadow-lift sm:rounded-[10px]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between">
