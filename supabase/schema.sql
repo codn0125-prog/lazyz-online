@@ -200,6 +200,10 @@ drop policy if exists "lazy_checkins update" on public.lazy_checkins;
 create policy "lazy_checkins update" on public.lazy_checkins
   for update to anon, authenticated using (true) with check (true);
 
+-- Supabase 기본 권한에 기대지 않도록 명시
+grant usage on schema public to anon, authenticated;
+grant select on public.lazy_rooms to anon, authenticated;
+grant select, insert on public.lazy_checkins to anon, authenticated;
 revoke update on public.lazy_checkins from anon, authenticated;
 grant update (todo_text, is_completed) on public.lazy_checkins to anon, authenticated;
 revoke delete on public.lazy_checkins from anon, authenticated;
