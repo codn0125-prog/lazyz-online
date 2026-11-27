@@ -9,6 +9,7 @@ import { WorldCanvas, type MeAvatar } from "@/components/WorldCanvas";
 import dynamic from "next/dynamic";
 import { Loading3D } from "@/components/World3DLoading";
 import { RoomTabs, type PersonRow } from "@/components/RoomTabs";
+import { lowEndDevice, ThreeBoundary, webglAvailable } from "@/components/ThreeBoundary";
 import { Community } from "@/components/Community";
 import { MyDay } from "@/components/MyDay";
 import { addBoard, NOTICES } from "@/lib/board";
@@ -90,8 +91,13 @@ function hhmm(iso: string) {
   return `${String(c.hours).padStart(2, "0")}:${String(c.minutes).padStart(2, "0")}`;
 }
 
-function WorldView({ mode, ...props }: { mode: Prefs["view"] } & Parameters<typeof WorldCanvas>[0]) {
-  return mode === "2d" ? <WorldCanvas {...props} /> : <World3D {...props} />;
+function WorldView({ mode, onFail, ...props }: { mode: Prefs["view"]; onFail: () => void } & Parameters<typeof WorldCanvas>[0]) {
+  if (mode === "2d") return <WorldCanvas {...props} />;
+  return (
+    <ThreeBoundary fallback={<WorldCanvas {...props} />} onFail={onFail}>
+      <World3D {...props} />
+    </ThreeBoundary>
+  );
 }
 
 export default function RoomPage() {
@@ -142,7 +148,18 @@ export default function RoomPage() {
     const me = loadMe();
     setProfile(me);
     setEntered(Boolean(me.userName.trim()));
-    setPrefs(loadPrefs());
+    {
+      const p = loadPrefs();
+      let chosen = false;
+      try {
+        chosen = "view" in JSON.parse(window.localStorage.getItem("lazyz-online-prefs-v1") ?? "{}");
+      } catch {
+        /* ignore */
+      }
+      // 3D 를 못 쓰는 기기는 2D 로, 저사양 기기는 처음에만 2D 로
+      if (p.view === "3d" && (!webglAvailable() || (!chosen && lowEndDevice()))) p.view = "2d";
+      setPrefs(p);
+    }
     setLifeState(loadLife());
     const by = new URLSearchParams(window.location.search).get("by");
     if (by && by !== me.userName) setInviter(by.slice(0, 20));
@@ -576,6 +593,10 @@ export default function RoomPage() {
           </div>
           <WorldView
             mode={prefs.view}
+            onFail={() => {
+              toast("이 기기에서는 3D 화면이 잘 안 떠서 2D 맵으로 바꿨어요", "info");
+              changePrefs({ ...prefs, view: "2d" });
+            }}
             theme={prefs.theme}
             me={meAvatar}
             seatIndex={seatIndex}
