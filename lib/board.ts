@@ -1,0 +1,201 @@
+/*
+ * 게으른즈 커뮤니티 보드 (하나의 테이블 lazy_board 에 종류별로 저장)
+ *  daily    : 나의 하루 (컨디션·주로 하는 일·내일 와요?·목표 결과 ○△×·내일 첫 50분 할 일)
+ *  photo    : 착석 인증샷 (작게 줄인 JPEG)
+ *  tree     : 기수 정원 나무 (50분 집중마다 한 그루)
+ *  lunch    : 점심 모집 / join : 점심 손 들기
+ *  profile  : 멤버 프로필 / rolling : 롤링페이퍼
+ *  news     : 오늘의 좋은 소식 / like : 좋은 소식 ❤️
+ *  feedback : 게으른즈에 바라는 점 (호스트만 읽어요)
+ */
+
+import { getSupabase } from "./data";
+
+export type BoardKind = "daily" | "photo" | "tree" | "lunch" | "join" | "profile" | "rolling" | "news" | "like" | "feedback";
+
+export interface BoardRow {
+  id: string;
+  room_id: string | null;
+  kind: BoardKind;
+  date: string;
+  user_name: string;
+  target: string | null;
+  text: string;
+  data: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface DailyData {
+  condition?: string;
+  category?: string;
+  rsvp?: string;
+  result?: "○" | "△" | "×";
+  next?: string;
+}
+
+export interface ProfileData {
+  hometown?: string;
+  job?: string;
+  recent?: string;
+  line?: string;
+  insta?: string;
+  collab?: string;
+}
+
+export const CONDITIONS = ["😴", "😐", "🙂", "🔥"];
+export const CATEGORIES = ["공부", "취준", "영상편집", "디자인", "글쓰기", "개발", "기획", "기타"];
+export const RSVP = ["와요", "늦어요", "못 와요"];
+export const LUNCH_MENUS = ["김치찌개", "돈까스", "국밥", "샐러드", "마라탕", "쌀국수", "짜장면", "제육볶음", "초밥", "햄버거"];
+export const NOTICES = [
+  "☆☆☆ 게으른즈 온라인 작업실에 오신 것을 환영합니다 ☆☆☆",
+  "지각비는 전액 공동 간식비·개근 보너스로 쓰여요",
+  "오늘도 시간 많다고 방심하지 말기",
+  "50분 집중 · 10분 휴식 · 끝나면 목표 ○△× 체크",
+];
+
+/* --- 저장소 ------------------------------------------------------------------------ */
+
+const LS_KEY = "lazyz-online-board-v1";
+
+function lsRead(): BoardRow[] {
+  try {
+    return JSON.parse(window.localStorage.getItem(LS_KEY) ?? "null") ?? seedDemo();
+  } catch {
+    return [];
+  }
+}
+function lsWrite(rows: BoardRow[]) {
+  try {
+    window.localStorage.setItem(LS_KEY, JSON.stringify(rows.slice(-600)));
+  } catch {
+    /* 용량 초과 시 오래된 사진부터 정리 */
+    const trimmed = rows.filter((r, i) => r.kind !== "photo" || i > rows.length - 20);
+    try {
+      window.localStorage.setItem(LS_KEY, JSON.stringify(trimmed.slice(-400)));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function today() {
+  return new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+}
+
+/** 데모용 예시 데이터 (가상의 이웃 이름) */
+function seedDemo(): BoardRow[] {
+  const d = today();
+  const at = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
+  const row = (kind: BoardKind, user: string, text: string, data: Record<string, unknown> = {}, target: string | null = null, h = 1): BoardRow => ({
+    id: `demo-${kind}-${user}-${text.slice(0, 6)}-${h}`,
+    room_id: null,
+    kind,
+    date: d,
+    user_name: user,
+    target,
+    text,
+    data,
+    created_at: at(h),
+  });
+  const rows: BoardRow[] = [
+    row("news", "새벽고양이", "오늘 처음으로 알람 한 번에 일어났어요!", {}, null, 3),
+    row("news", "익명", "어제 올린 포트폴리오에 연락이 왔어요 🙌", {}, null, 5),
+    row("news", "차분한여우", "점심 김치찌개 맛집 찾았어요", {}, null, 7),
+    row("lunch", "졸린판다", "돈까스", { time: "12:40" }, null, 2),
+    row("join", "부지런토끼", "", {}, "demo-lunch-졸린판다-돈까스-2", 1),
+    row("profile", "새벽고양이", "", { hometown: "대구", job: "영상 크리에이터", recent: "브이로그 편집", line: "매일 한 컷씩", collab: "썸네일 같이 고민할 사람" }),
+    row("profile", "차분한여우", "", { hometown: "서울", job: "디자인 취준생", recent: "포트폴리오 정리", line: "천천히 꾸준히" }),
+    row("profile", "졸린판다", "", { hometown: "부산", job: "개발자", recent: "사이드 프로젝트", line: "잠은 죽어서", collab: "기획자 구해요" }),
+    row("daily", "새벽고양이", "자소서 2개 마무리", { condition: "🙂", category: "취준", result: "○" }),
+    row("daily", "차분한여우", "토익 RC 파트5", { condition: "😐", category: "공부" }),
+    row("rolling", "차분한여우", "늘 먼저 인사해 줘서 고마워요!", {}, "새벽고양이", 4),
+  ];
+  for (let i = 0; i < 9; i++) rows.push(row("tree", ["새벽고양이", "차분한여우", "졸린판다"][i % 3], "", {}, null, 10 + i));
+  return rows;
+}
+
+/* --- 읽기 · 쓰기 -------------------------------------------------------------------- */
+
+export async function fetchBoard(roomId: string | null, kinds: BoardKind[], opts: { date?: string; dates?: string[] } = {}): Promise<BoardRow[]> {
+  const sb = getSupabase();
+  if (sb && roomId) {
+    let q = sb.from("lazy_board").select("*").eq("room_id", roomId).in("kind", kinds).order("created_at", { ascending: false }).limit(400);
+    if (opts.date) q = q.eq("date", opts.date);
+    if (opts.dates?.length) q = q.in("date", opts.dates);
+    const { data } = await q;
+    return (data ?? []) as BoardRow[];
+  }
+  if (typeof window === "undefined") return [];
+  return lsRead()
+    .filter((r) => kinds.includes(r.kind))
+    .filter((r) => (opts.date ? r.date === opts.date : true))
+    .filter((r) => (opts.dates?.length ? opts.dates.includes(r.date) : true))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+export async function addBoard(
+  roomId: string | null,
+  row: { kind: BoardKind; user_name: string; text?: string; target?: string | null; data?: Record<string, unknown>; date?: string }
+): Promise<{ ok: boolean; message?: string }> {
+  const full = {
+    room_id: roomId,
+    kind: row.kind,
+    date: row.date ?? today(),
+    user_name: row.user_name.slice(0, 20),
+    target: row.target ?? null,
+    text: (row.text ?? "").slice(0, 300),
+    data: row.data ?? {},
+  };
+  const sb = getSupabase();
+  if (sb && roomId) {
+    const { error } = await sb.from("lazy_board").insert(full);
+    return error ? { ok: false, message: "저장하지 못했어요. 잠시 뒤 다시 해 주세요" } : { ok: true };
+  }
+  const rows = lsRead();
+  rows.push({ ...full, id: Math.random().toString(36).slice(2, 12), created_at: new Date().toISOString() });
+  lsWrite(rows);
+  return { ok: true };
+}
+
+/** 같은 사람·같은 날의 마지막 행만 남기기 (daily, profile 처럼 "최신이 정답"인 것) */
+export function latestBy(rows: BoardRow[], key: (r: BoardRow) => string = (r) => r.user_name) {
+  const m = new Map<string, BoardRow>();
+  for (const r of rows) {
+    const k = key(r);
+    const prev = m.get(k);
+    if (!prev || prev.created_at < r.created_at) m.set(k, r);
+  }
+  return m;
+}
+
+/** 호스트: 바라는 점 읽기 (Supabase 는 PIN 확인 RPC) */
+export async function fetchFeedback(pin: string, roomId: string | null): Promise<BoardRow[]> {
+  const sb = getSupabase();
+  if (sb) {
+    const { data } = await sb.rpc("lazy_admin_feedback", { p_pin: pin, p_room_id: roomId });
+    return (data ?? []) as BoardRow[];
+  }
+  return lsRead().filter((r) => r.kind === "feedback").sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+/* --- 사진 줄이기 --------------------------------------------------------------------- */
+
+export async function shrinkImage(file: File, max = 720, quality = 0.62): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = url;
+    });
+    const k = Math.min(1, max / Math.max(img.width, img.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(img.width * k);
+    cv.height = Math.round(img.height * k);
+    cv.getContext("2d")!.drawImage(img, 0, 0, cv.width, cv.height);
+    return cv.toDataURL("image/jpeg", quality);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

@@ -9,6 +9,9 @@ import { WorldCanvas, type MeAvatar } from "@/components/WorldCanvas";
 import dynamic from "next/dynamic";
 import { Loading3D } from "@/components/World3DLoading";
 import { RoomTabs, type PersonRow } from "@/components/RoomTabs";
+import { Community } from "@/components/Community";
+import { MyDay } from "@/components/MyDay";
+import { addBoard, NOTICES } from "@/lib/board";
 import { fetchRoomNote, loadLife, planFor, saveLife, SOUVENIR_MIN, EMPTY_LIFE, type Life, type RoomNote } from "@/lib/social";
 import type { SocialEvent } from "@/lib/types";
 
@@ -122,6 +125,9 @@ export default function RoomPage() {
   const [dm, setDm] = useState("");
   const [roomNote, setRoomNote] = useState<RoomNote | null>(null);
   const [inviter, setInviter] = useState<string | null>(null);
+  const [boardKey, setBoardKey] = useState(0);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [notifyOn, setNotifyOn] = useState(false);
 
   const clock = now ? kst(now) : null;
   const today = clock?.date ?? "";
@@ -264,12 +270,41 @@ export default function RoomPage() {
   /* 스탠드 켜고 앉은 1분마다 공부 기록 +1 · 20분이면 기념 소품 안내 */
   const lifeRef = useRef(life);
   lifeRef.current = life;
+  const mineNameRef = useRef("");
+  mineNameRef.current = mineState?.userName ?? "";
+  const roomIdRef = useRef<string | null>(null);
+  roomIdRef.current = room?.id ?? null;
+
+  /* 교시가 바뀌면 알림 (소리 + 브라우저 알림) */
+  const phaseKey = phaseNow?.phase.key;
+  const lastPhase = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!phaseKey) return;
+    const prev = lastPhase.current;
+    lastPhase.current = phaseKey;
+    if (!prev || prev === phaseKey) return;
+    const label = phaseNow?.phase.label ?? "";
+    chime();
+    toast(`🔔 ${label} 시작!`, "info");
+    if (notifyOn && typeof Notification !== "undefined" && Notification.permission === "granted") {
+      try {
+        new Notification("게으른즈 온라인", { body: `${label} 시작!` });
+      } catch {
+        /* ignore */
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phaseKey]);
   useEffect(() => {
     if (!lamp || !today) return;
     const id = window.setInterval(() => {
       const l = lifeRef.current;
       const todayMin = (l.log[today] ?? 0) + 1;
       const next: Life = { ...l, log: { ...l.log, [today]: todayMin } };
+      if (todayMin % 50 === 0 && mineNameRef.current) {
+        void addBoard(roomIdRef.current, { kind: "tree", user_name: mineNameRef.current }).then(() => setBoardKey((k) => k + 1));
+        toast("🌳 50분 집중! 기수 정원에 나무 한 그루를 심었어요");
+      }
       if (todayMin >= SOUVENIR_MIN && l.souvenirDate !== today) {
         next.souvenirDate = today;
         toast(`🎁 오늘 ${SOUVENIR_MIN}분 앉았어요! 꾸미기에서 새 소품을 확인해 보세요`);
@@ -435,6 +470,30 @@ export default function RoomPage() {
         onSim={setSim}
       />
 
+      {/* 공지 띠 */}
+      <div className="border-b border-black/10 bg-ink text-butter">
+        <div className="mx-auto flex max-w-[1320px] items-center gap-2 px-3 py-1 text-[11.5px] font-extrabold sm:px-4">
+          <div className="relative flex-1 overflow-hidden whitespace-nowrap">
+            <div className="inline-block animate-[ticker_38s_linear_infinite] pl-[100%]">{[...NOTICES, room?.title ? `지금 ${room.title} 진행 중` : ""].filter(Boolean).join("   ★   ")}</div>
+          </div>
+          <button
+            type="button"
+            className="flex-none rounded-full bg-white/10 px-2 py-0.5 text-white hover:bg-white/20"
+            onClick={async () => {
+              if (typeof Notification === "undefined") return toast("이 브라우저는 알림을 지원하지 않아요", "info");
+              const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+              setNotifyOn(p === "granted" ? !notifyOn : false);
+              toast(p === "granted" ? (notifyOn ? "교시 알림을 껐어요" : "교시가 바뀌면 알려 드릴게요 🔔") : "브라우저 알림이 막혀 있어요. 소리·화면 알림만 울려요", "info");
+            }}
+          >
+            {notifyOn ? "🔔 알림 켜짐" : "🔕 교시 알림"}
+          </button>
+          <button type="button" className="flex-none rounded-full bg-butter px-2 py-0.5 text-ink" onClick={() => setGuideOpen(true)}>
+            처음 왔어요?
+          </button>
+        </div>
+      </div>
+
       <main className="mx-auto grid max-w-[1320px] gap-4 px-3 pb-10 pt-4 sm:px-4 lg:grid-cols-[1fr_340px]">
         {/* ---- 맵 ---- */}
         <section className="min-w-0">
@@ -550,6 +609,19 @@ export default function RoomPage() {
               보여요. 이웃 6명은 가상 NPC예요. 위의 <b>데모 교시 전환</b> 버튼으로 시간대를 바꿔 테스트할 수 있어요.
             </p>
           )}
+          <Community
+            roomId={room?.id ?? null}
+            today={today}
+            dates={dates}
+            me={mineState?.userName ?? null}
+            checkins={todayBoard}
+            refreshKey={boardKey}
+            toast={toast}
+            onNeedName={() => {
+              toast("오른쪽에 닉네임을 적고 입장해 주세요", "info");
+              nameRef.current?.focus();
+            }}
+          />
         </section>
 
         {/* ---- 사이드바 ---- */}
@@ -659,6 +731,19 @@ export default function RoomPage() {
               </>
             )}
           </section>
+
+          {mineState && today && (
+            <MyDay
+              me={mineState.userName}
+              roomId={room?.id ?? null}
+              today={today}
+              dates={dates}
+              checkinTodo={checkin?.todo_text ?? null}
+              myRow={settle?.rows.find((r) => r.name === mineState.userName) ?? myRow ?? null}
+              toast={toast}
+              onSaved={() => setBoardKey((k) => k + 1)}
+            />
+          )}
 
           {/* 내 보증금 */}
           <section className="card p-4">
@@ -799,6 +884,18 @@ export default function RoomPage() {
         )}
       </Modal>
 
+      <Modal open={guideOpen} onClose={() => setGuideOpen(false)} title="🐭 처음 왔어요? 사용법">
+        <ol className="list-decimal space-y-2 pl-5 text-[13px] font-semibold leading-relaxed">
+          <li>오른쪽에 <b>닉네임</b>과 <b>오늘 할 일 1줄</b>을 적고 <b>출석 체크</b>해요. 10:30:59까지 출석이면 지각비 0원!</li>
+          <li>위의 <b>Google Meet 캠방 입장</b>으로 캠을 켜요. 무료 Meet는 60분 제한이라 11:25 휴식 때 같은 링크로 다시 들어와요.</li>
+          <li>작업실에서 <b>빈자리 앉기</b>를 누르면 책상 스탠드가 켜지고 집중 시간이 쌓여요. 50분마다 기수 정원에 나무가 한 그루 자라요 🌳</li>
+          <li><b>나의 하루</b>에 컨디션·오늘 목표를 적고, 끝나면 ○△×로 체크해요. 내일 첫 50분 할 일을 적어 두면 내일 아침 다시 보여 줘요.</li>
+          <li>내 자리 사진은 <b>착석 인증</b>에, 기쁜 일은 <b>좋은 소식</b>에, 점심은 <b>같이 먹어요</b>에 올려요.</li>
+          <li>다른 쥐를 누르면 👋 인사하거나 ✉️ 쪽지를 보낼 수 있어요. 아래 탭바에서 계획·꾸미기·분위기를 바꿔요.</li>
+          <li>12:25 이후 <b>완주 체크</b>하고 인증샷을 저장해요. 금요일엔 <b>이번 주 결산 카드</b>로 지각비·환급액을 확인해요.</li>
+        </ol>
+      </Modal>
+
       <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title="📋 규칙 · 랭킹 보드">
         <h3 className="text-[13px] font-extrabold">오늘 일찍 온 순서</h3>
         {ranking.length === 0 ? (
@@ -866,4 +963,28 @@ export default function RoomPage() {
       </Modal>
     </div>
   );
+}
+
+/** 짧은 차임 (교시 바뀔 때) */
+function chime() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    [880, 1175, 1568].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.value = f;
+      const t = ctx.currentTime + i * 0.18;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g).connect(ctx.destination);
+      o.start(t);
+      o.stop(t + 0.55);
+    });
+    window.setTimeout(() => void ctx.close(), 1500);
+  } catch {
+    /* ignore */
+  }
 }

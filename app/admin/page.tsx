@@ -23,6 +23,7 @@ import {
 } from "@/lib/time";
 import { CHECKIN_LABEL, DEPOSIT, type LazyCheckin, type LazyRoom } from "@/lib/types";
 import { cn, won } from "@/lib/utils";
+import { fetchFeedback, type BoardRow } from "@/lib/board";
 
 const cellView: Record<SettleCell, { label: string; cls: string }> = {
   present: { label: "✓", cls: "bg-mint-soft text-mint-deep" },
@@ -406,6 +407,7 @@ function HostDashboard({ pin, onLogout }: { pin: string; onLogout: () => void })
           </div>
         )}
       </section>
+      <FeedbackList pin={pin} roomId={roomId || null} />
     </main>
   );
 }
@@ -417,5 +419,40 @@ function Stat({ label, value, tone, sub }: { label: string; value: string; tone?
       <p className={cn("mt-0.5 text-[16px] font-extrabold", tone)}>{value}</p>
       {sub && <p className="text-[9.5px] font-semibold text-[#A08D76]">{sub}</p>}
     </div>
+  );
+}
+
+/** 게으른즈에 바라는 점 (호스트만) */
+function FeedbackList({ pin, roomId }: { pin: string; roomId: string | null }) {
+  const [rows, setRows] = useState<BoardRow[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchFeedback(pin, roomId)
+      .then((r) => alive && setRows(r))
+      .catch(() => alive && setRows([]));
+    return () => {
+      alive = false;
+    };
+  }, [pin, roomId]);
+  return (
+    <section className="card mt-4 p-4 sm:p-5">
+      <h2 className="section-title">💌 게으른즈에 바라는 점</h2>
+      {!rows ? (
+        <p className="text-[13px] text-sub">불러오는 중…</p>
+      ) : rows.length === 0 ? (
+        <p className="text-[13px] text-sub">아직 받은 의견이 없어요.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {rows.map((r) => (
+            <li key={r.id} className="py-2 text-[13px]">
+              <p className="font-semibold">{r.text}</p>
+              <p className="text-[11px] text-sub">
+                {r.user_name} · {new Date(r.created_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

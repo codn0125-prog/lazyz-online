@@ -237,3 +237,41 @@ create policy "lazy_notes read" on public.lazy_notes for select to anon, authent
 drop policy if exists "lazy_notes write" on public.lazy_notes;
 create policy "lazy_notes write" on public.lazy_notes for insert to anon, authenticated with check (true);
 grant select, insert on public.lazy_notes to anon, authenticated;
+
+-- ---------------------------------------------------------------------------------
+-- 커뮤니티 보드: 나의 하루 · 착석 인증샷 · 기수 정원 · 점심 · 멤버 프로필 · 롤링페이퍼
+--               · 좋은 소식(❤️) · 바라는 점(호스트만 읽기). 종류(kind)로 구분해요.
+-- ---------------------------------------------------------------------------------
+create table if not exists public.lazy_board (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid references public.lazy_rooms(id) on delete cascade,
+  kind text not null check (kind in ('daily','photo','tree','lunch','join','profile','rolling','news','like','feedback')),
+  date date not null default (now() at time zone 'Asia/Seoul')::date,
+  user_name text not null check (char_length(user_name) between 1 and 20),
+  target text check (target is null or char_length(target) <= 64),
+  text text not null default '' check (char_length(text) <= 300),
+  data jsonb not null default '{}'::jsonb check (pg_column_size(data) < 200000),
+  created_at timestamptz not null default now()
+);
+create index if not exists lazy_board_room_kind_idx on public.lazy_board (room_id, kind, date, created_at desc);
+alter table public.lazy_board enable row level security;
+drop policy if exists "lazy_board read" on public.lazy_board;
+create policy "lazy_board read" on public.lazy_board for select to anon, authenticated using (kind <> 'feedback');
+drop policy if exists "lazy_board write" on public.lazy_board;
+create policy "lazy_board write" on public.lazy_board for insert to anon, authenticated with check (true);
+grant select, insert on public.lazy_board to anon, authenticated;
+
+-- 호스트: 바라는 점 읽기 (PIN 확인)
+create or replace function public.lazy_admin_feedback(p_pin text, p_room_id uuid)
+returns setof public.lazy_board
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not exists (select 1 from public.lazy_admin a where a.pin_hash = crypt(p_pin, a.pin_hash)) then
+    raise exception 'invalid pin';
+  end if;
+  return query select * from public.lazy_board b
+    where b.kind = 'feedback' and (p_room_id is null or b.room_id = p_room_id)
+    order by b.created_at desc limit 200;
+end $$;
+revoke all on function public.lazy_admin_feedback(text, uuid) from public;
+grant execute on function public.lazy_admin_feedback(text, uuid) to anon, authenticated;

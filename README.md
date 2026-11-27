@@ -21,70 +21,12 @@
 | 탭바 · 스탠드 | 책상에 앉으면 자동으로 켜지고 끌 수도 있어요. 켜져 있는 동안 1분마다 공부 기록 +1, 하루 20분이면 기념 소품 안내 |
 | 탭바 · 방 | 지금 N명 · 오늘 다 같이 모은 시간, 이 방 사람들 목록, 옆자리로 초대 링크(`?by=닉네임` → "○○님이 같이 앉자고 불렀어요"), 다음 사람에게 한마디(하루 1개, 들어오는 사람에게 보여 줌), 분위기(방 테마·창밖 시간대 실제/아침/낮/노을/저녁/밤·날씨 맑음/비/눈·3D/2D) |
 | 탭바 · 나 | 쪽지함(답장), 공부 수첩(오늘·누적·연속, 최근 7일 막대), 📸 이번 주 공부 카드(1080×1350 PNG 저장·공유), 🔋 절전 모드 |
-| 상단 바 | Meet 입장 버튼(60분 제한 → 11:25 휴식 시간 재입장 안내), KST 교시 타이머, 🌧️ 빗소리 · 🔥 장작 · 🎧 로파이 (Web Audio 합성, 외부 음원 없음) + 볼륨 |
-| 출석 | 닉네임 + 오늘 할 일 1줄 → 출석 체크. ~10:30:59 출석 / 10:31~40 3천 / 10:41~11:00 4천 / 11:01~30 5천 / 11:31~·미출석 1만 |
-| 사이드바 | 남은 보증금 · 누적 지각비 · 이번 기수 월~금 기록 · 오늘의 출석부 |
-| 완주 인증 | 12:25 이후 완주 체크 → `📸 완주 인증샷 저장` 1080×1920 PNG |
-| 호스트 (`/admin/`) | PIN 로그인, 기수 생성/수정·Meet 링크, 주간 정산(환급 = 10,000 − 지각비, 깎인 금액 개근자 N빵), 날짜별 출석표, CSV |
-
-## 바로 실행 (데모 모드)
-
-```bash
-npm install
-npm run dev
-```
-
-http://localhost:3000 — Supabase 키가 없으면 데모 모드예요.
-
-- 기록은 브라우저 localStorage에 저장, 같은 브라우저의 **다른 탭끼리 실시간 동기화** (탭 두 개 열어 보세요)
-- 가상 이웃(NPC) 6명이 앉아 있거나 라운지를 걸어 다녀요
-- 상단 `🧪 데모 교시 전환` 버튼으로 시간대를 바꿔 지각 판정·완주 버튼을 테스트 (`/?t=10:42` 도 가능)
-- 호스트 PIN: `0000`, 호스트 페이지의 `데모 기록 채우기`로 정산 표 확인
-
-## Supabase 연결
-
-1. Supabase 프로젝트 → **SQL Editor** 에 `supabase/schema.sql` 붙여 넣고 실행
-   - 실행 전 맨 아래 `crypt('1234', …)` 의 **1234를 호스트 PIN으로 바꾸세요**
-2. `.env.example` → `.env.local` 로 복사, `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` 입력
-3. `/admin/` 에서 PIN으로 로그인 → Meet 링크와 기수 시작일 저장
-
-보안 메모
-- 출석 판정은 DB 트리거가 **서버 시간(KST)** 으로 결정. 참가자(anon 키)는 판정·지각비를 못 바꾸고, 완주 체크는 12:25 이후에만 허용
-- 호스트 기능은 PIN을 **서버에서 확인하는 RPC**(`lazy_admin_save_room`)로만 동작
-- 로그인이 없어서 같은 닉네임이면 다른 사람 대신 출석할 수 있어요. 소규모 지인 모임 기준 설계입니다.
-- 출석 기록(닉네임·할 일)은 anon 키로 누구나 읽을 수 있어요.
-
-실시간: 채널 `lazy-room-online` — Presence(닉네임·자리·뱃지·할 일) + Broadcast `move`(위치, 초당 ~10회).
-
-## 배포
-
-정적 사이트(`output: "export"`)라 서버가 필요 없어요.
-
-```bash
-npm run build   # → out/
-```
-
-- **Vercel**: 저장소 연결 후 환경변수만 넣으면 끝
-- **GitHub Pages (자동)**: `main`에 푸시하면 `.github/workflows/pages.yml`이 빌드해서 `https://아이디.github.io/저장소이름/`에 올려요. 저장소 Settings → Pages → Source를 **GitHub Actions**로 두세요. Supabase를 쓰려면 Settings → Secrets and variables → Actions에 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`(Secrets), `NEXT_PUBLIC_MEET_URL`(Variables)을 넣고 다시 실행하면 돼요. 키가 없으면 데모 모드로 떠요.
-- **GitHub Pages (수동)**: `NEXT_PUBLIC_BASE_PATH=/저장소이름 npm run build` 후 `out/` 업로드
-
-## 구조
-
-```
-app/page.tsx            작업실 (상단 바 + 맵 + 사이드바 + 보드/단상 모달)
-app/admin/page.tsx      호스트 페이지
-components/World3D      3D 작업실 (react-three-fiber 장면 · 아바타 · 라벨 오버레이 · 확대/축소)
-components/WorldCanvas  2D Canvas 렌더 (가벼운 맵)
-components/WorldHud     맵 위 안내 · 앉기/일어나기 버튼 (2D·3D 공용)
-lib/useWorldController  이동·충돌·길찾기·착석·키보드·원격 아바타 보간 (2D·3D 공용)
-lib/scene3d.ts          3D 좌표 변환 · 3D 테마 색 · 캔버스로 그린 텍스처(외부 에셋 없음)
-components/ControlBar   Meet · 타이머 · 사운드 · 테마 · 데모 교시 전환
-lib/world.ts            맵 레이아웃(긴 공용 테이블 24석) · 충돌 그리드 · BFS 길찾기
-lib/draw.ts             픽셀 아트 렌더러 · 테마 팔레트
-lib/presence.ts         Supabase Presence/Broadcast (데모: BroadcastChannel + NPC)
-lib/sound.ts            빗소리 · 장작 · 로파이 합성
-lib/time.ts             KST · 교시 · 지각 판정 · 정산 · CSV
-lib/data.ts             Supabase / localStorage 데이터 계층
-lib/share-card.ts       9:16 인증 카드
-supabase/schema.sql     테이블 · 트리거 · RLS · 호스트 RPC
-```
+| 공지 띠 · 알림 | 맨 위에 흐르는 공지, 교시가 바뀌면 차임 + 화면 알림 (🔕 교시 알림을 켜면 브라우저 알림도), `처음 왔어요?` 사용법 |
+| 나의 하루 | 오늘 컨디션(😴😐🙂🔥), 주로 하는 일, 오늘 목표 하나 → 끝나면 ○△×, 내일 첫 50분 할 일(다음 날 아침 "어제의 내가 남긴…"으로 보여 줌), 내일 와요/늦어요/못 와요, 🧾 이번 주 결산 카드(출석·지각비·환급·개근 보너스 PNG) |
+| 오늘의 목표 보드 | 오늘 모두의 컨디션·분야·목표·○△× 결과를 한눈에 |
+| 착석 인증 | 내 자리 사진 올리기(자동으로 작게 줄여 저장), 오늘 첫 인증 🥇 |
+| 기수 정원 | 누구든 50분 집중하면 나무 한 그루 🌳, 목표 그루 수와 진행 막대, 많이 심은 사람 🏆 |
+| 점심 같이 먹어요 | 메뉴 돌림판, 점심 모집(메뉴·시간), 🙋 손 들기 |
+| 게으른즈 멤버 | 프로필 카드(출신·하는 일·요즘·한마디·인스타·🤝 협업 찾아요), 협업 찾는 사람만 보기, 🏡 같은 고향 표시, 📜 롤링페이퍼(익명 가능) |
+| 오늘의 좋은 소식 | 한 줄 소식(익명 가능) + ❤️ |
+| 바라는 점 | 의견 보내기 → 호스트 페이지에서만 읽기 |
