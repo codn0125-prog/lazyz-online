@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "npx serve out"
+    "start": "npx serve out",
+    "deploy": "bash scripts/deploy-pages.sh"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",
