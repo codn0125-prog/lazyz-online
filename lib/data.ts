@@ -74,9 +74,12 @@ export interface Prefs {
   theme: "forest" | "night";
   sound: "off" | "rain" | "fire" | "lofi";
   volume: number;
+  /** 맵 보기: 3D(기본) 또는 가벼운 2D */
+  view: "3d" | "2d";
 }
+const DEFAULT_PREFS: Prefs = { theme: "forest", sound: "off", volume: 0.5, view: "3d" };
 export function loadPrefs(): Prefs {
-  return readLs<Prefs>(LS.prefs, { theme: "forest", sound: "off", volume: 0.5 });
+  return { ...DEFAULT_PREFS, ...readLs<Partial<Prefs>>(LS.prefs, {}) };
 }
 export function savePrefs(p: Prefs) {
   writeLs(LS.prefs, p);

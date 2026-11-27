@@ -54,7 +54,7 @@ function makeNpcs(): RemoteAvatar[] {
       y: s.y,
       tx: s.x,
       ty: s.y,
-      dir: "up",
+      dir: s.face,
       moving: false,
     };
   });

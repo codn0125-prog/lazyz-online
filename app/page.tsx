@@ -6,6 +6,17 @@ import { ControlBar } from "@/components/ControlBar";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
 import { WorldCanvas, type MeAvatar } from "@/components/WorldCanvas";
+import dynamic from "next/dynamic";
+import { Loading3D } from "@/components/World3DLoading";
+
+const World3D = dynamic(() => import("@/components/World3D"), {
+  ssr: false,
+  loading: () => (
+    <div className="relative h-[520px] w-full overflow-hidden rounded-[20px]">
+      <Loading3D />
+    </div>
+  ),
+});
 import {
   cohortDates,
   completeCheckin,
@@ -72,10 +83,14 @@ function hhmm(iso: string) {
   return `${String(c.hours).padStart(2, "0")}:${String(c.minutes).padStart(2, "0")}`;
 }
 
+function WorldView({ mode, ...props }: { mode: Prefs["view"] } & Parameters<typeof WorldCanvas>[0]) {
+  return mode === "2d" ? <WorldCanvas {...props} /> : <World3D {...props} />;
+}
+
 export default function RoomPage() {
   const toast = useToast();
   const { now, simulated, setSim } = useNow();
-  const [prefs, setPrefs] = useState<Prefs>({ theme: "forest", sound: "off", volume: 0.5 });
+  const [prefs, setPrefs] = useState<Prefs>({ theme: "forest", sound: "off", volume: 0.5, view: "3d" });
   const [profile, setProfile] = useState<MeProfile>({ userName: "", todoText: "", color: 0 });
   const [entered, setEntered] = useState(false);
   const [seatIndex, setSeatIndex] = useState(-1);
@@ -292,7 +307,26 @@ export default function RoomPage() {
               ☕ 휴식 시간이에요 · 무료 Meet 60분 제한 때문에 끊겼다면 위 버튼으로 <b>재입장</b>해 주세요.
             </p>
           )}
-          <WorldCanvas
+          <div className="mb-2 flex items-center justify-end gap-1 text-[11.5px] font-bold">
+            <span className="mr-1 text-sub">맵 보기</span>
+            {(["3d", "2d"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={prefs.view === v}
+                onClick={() => changePrefs({ ...prefs, view: v })}
+                className={
+                  prefs.view === v
+                    ? "rounded-full bg-ink px-2.5 py-1 text-white"
+                    : "rounded-full border border-line px-2.5 py-1 text-sub hover:bg-black/5"
+                }
+              >
+                {v === "3d" ? "🧊 3D" : "🟫 2D (가벼움)"}
+              </button>
+            ))}
+          </div>
+          <WorldView
+            mode={prefs.view}
             theme={prefs.theme}
             me={meAvatar}
             seatIndex={seatIndex}

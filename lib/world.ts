@@ -54,23 +54,28 @@ export interface Seat {
   hit: Rect;
 }
 
-function deskTile(i: number) {
-  const c = i % 6;
-  const r = Math.floor(i / 6);
-  return { dx: 3 + c * 4, dy: 8 + r * 5 };
-}
+/** 긴 공용 테이블 하나: 위·아래 양쪽에 12명씩 마주 앉아요 (실제 작업실 배치) */
+export const TABLE: Rect = { x: 3, y: 15, w: 24, h: 2 };
+export const SEATS_PER_SIDE = DESK_COUNT / 2;
 
-export const DESKS: (Seat & { desk: Rect })[] = Array.from({ length: DESK_COUNT }, (_, i) => {
-  const { dx, dy } = deskTile(i);
+export const DESKS: (Seat & { desk: Rect; side: "north" | "south" })[] = Array.from({ length: DESK_COUNT }, (_, i) => {
+  const north = i < SEATS_PER_SIDE;
+  const k = i % SEATS_PER_SIDE;
+  const dx = TABLE.x + k * 2;
+  const dy = north ? TABLE.y : TABLE.y + 1;
   return {
     index: i,
     kind: "desk" as const,
+    side: north ? ("north" as const) : ("south" as const),
     x: (dx + 1) * TILE,
-    y: (dy + 1) * TILE + 12,
-    approach: { tx: dx, ty: dy + 1 },
-    face: "up" as const,
+    // 의자 가운데 = 테이블 가장자리에서 0.75타일
+    y: north ? dy * TILE - 12 : (dy + 1) * TILE + 12,
+    approach: { tx: dx, ty: north ? dy - 1 : dy + 1 },
+    face: north ? ("down" as const) : ("up" as const),
     desk: { x: dx, y: dy, w: 2, h: 1 },
-    hit: { x: dx * TILE - 4, y: dy * TILE - 6, w: 2 * TILE + 8, h: 2 * TILE + 6 },
+    hit: north
+      ? { x: dx * TILE - 2, y: (dy - 1) * TILE - 8, w: 2 * TILE + 4, h: 2 * TILE + 8 }
+      : { x: dx * TILE - 2, y: dy * TILE, w: 2 * TILE + 4, h: 2 * TILE + 4 },
   };
 });
 

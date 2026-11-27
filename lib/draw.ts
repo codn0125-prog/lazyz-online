@@ -349,7 +349,7 @@ export function drawDesk(
   ctx.fillStyle = p.textSub;
   ctx.font = "6px 'Pretendard Variable', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(String(i + 1), x + 16, y + 20 + 10);
+  ctx.fillText(String(i + 1), x + 16, DESKS[i].face === "down" ? y - 22 : y + 30);
   ctx.textAlign = "left";
 }
 

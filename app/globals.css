@@ -99,10 +99,15 @@ body {
 }
 
 .tip {
-  @apply pointer-events-none absolute left-1/2 top-full z-50 mt-2 w-[250px] -translate-x-1/2 rounded-xl bg-ink px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#fff6e7] opacity-0 shadow-lift transition;
+  @apply pointer-events-none invisible absolute right-0 top-full z-50 mt-2 w-[250px] max-w-[calc(100vw-24px)] rounded-xl sm:left-1/2 sm:right-auto sm:-translate-x-1/2 bg-ink px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#fff6e7] opacity-0 shadow-lift transition;
 }
 .group:hover .tip,
 .group:focus-within .tip,
 .tip.is-open {
-  @apply opacity-100;
+  @apply visible opacity-100;
+}
+
+@keyframes loadbar {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(220%); }
 }
