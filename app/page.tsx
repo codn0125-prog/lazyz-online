@@ -1,0 +1,590 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ControlBar } from "@/components/ControlBar";
+import { Modal } from "@/components/Modal";
+import { useToast } from "@/components/Toast";
+import { WorldCanvas, type MeAvatar } from "@/components/WorldCanvas";
+import {
+  cohortDates,
+  completeCheckin,
+  createCheckin,
+  fetchActiveRoom,
+  fetchCheckins,
+  fetchMyCheckin,
+  isSupabaseConfigured,
+  loadMe,
+  loadPrefs,
+  saveMe,
+  savePrefs,
+  useNow,
+  type MeProfile,
+  type Prefs,
+} from "@/lib/data";
+import { AVATAR_COLORS } from "@/lib/draw";
+import { usePresence } from "@/lib/presence";
+import { saveLazyCard } from "@/lib/share-card";
+import { playSound, setVolume } from "@/lib/sound";
+import {
+  COMPLETE_OPEN_OFFSET,
+  currentPhase,
+  hhmmToMin,
+  judgeCheckin,
+  kst,
+  PHASES,
+  phaseClock,
+  settleDates,
+  WEEKDAY_LABEL,
+  type SettleCell,
+} from "@/lib/time";
+import {
+  CHECKIN_LABEL,
+  CHECKIN_PENALTY,
+  DEPOSIT,
+  type AvatarState,
+  type CheckinStatus,
+  type LazyCheckin,
+  type LazyRoom,
+  type StatusBadge,
+} from "@/lib/types";
+import { cn, won } from "@/lib/utils";
+
+const statusTone: Record<CheckinStatus, string> = {
+  present: "bg-mint-soft text-mint-deep",
+  late1: "bg-[#FFF6DD] text-[#9A6C00]",
+  late2: "bg-[#FFEFC7] text-[#8A6100]",
+  late3: "bg-[#FFE2B8] text-[#8A5300]",
+  absent: "bg-[#FFD3BD] text-[#A63A22]",
+};
+
+const cellView: Record<SettleCell, { label: string; cls: string }> = {
+  present: { label: "✓", cls: "bg-mint-soft text-mint-deep" },
+  late1: { label: "3", cls: "bg-[#FFF6DD] text-[#9A6C00]" },
+  late2: { label: "4", cls: "bg-[#FFEFC7] text-[#8A6100]" },
+  late3: { label: "5", cls: "bg-[#FFE2B8] text-[#8A5300]" },
+  absent: { label: "✕", cls: "bg-[#FFD3BD] text-[#A63A22]" },
+  pending: { label: "", cls: "bg-[#F4EAD9] text-[#C4B49C]" },
+};
+
+function hhmm(iso: string) {
+  const c = kst(new Date(iso));
+  return `${String(c.hours).padStart(2, "0")}:${String(c.minutes).padStart(2, "0")}`;
+}
+
+export default function RoomPage() {
+  const toast = useToast();
+  const { now, simulated, setSim } = useNow();
+  const [prefs, setPrefs] = useState<Prefs>({ theme: "forest", sound: "off", volume: 0.5 });
+  const [profile, setProfile] = useState<MeProfile>({ userName: "", todoText: "", color: 0 });
+  const [entered, setEntered] = useState(false);
+  const [seatIndex, setSeatIndex] = useState(-1);
+  const [room, setRoom] = useState<LazyRoom | null>(null);
+  const [checkin, setCheckin] = useState<LazyCheckin | null>(null);
+  const [records, setRecords] = useState<LazyCheckin[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [hostOpen, setHostOpen] = useState(false);
+  const [demoControls, setDemoControls] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  const clock = now ? kst(now) : null;
+  const today = clock?.date ?? "";
+  const startTime = room?.start_time ?? "10:30";
+  const phaseNow = clock ? currentPhase(clock, startTime) : null;
+  const completeOpen = clock ? clock.hours * 60 + clock.minutes >= hhmmToMin(startTime) + COMPLETE_OPEN_OFFSET : false;
+  const dates = useMemo(() => (today ? cohortDates(room, today) : []), [room, today]);
+
+  /* 초기 로드 */
+  useEffect(() => {
+    const me = loadMe();
+    setProfile(me);
+    setEntered(Boolean(me.userName.trim()));
+    setPrefs(loadPrefs());
+    setDemoControls(!isSupabaseConfigured || new URLSearchParams(window.location.search).has("demo"));
+    fetchActiveRoom()
+      .then(async (r) => {
+        setRoom(r);
+        if (me.userName) {
+          const found = await fetchMyCheckin(r, me.userName, kst().date);
+          if (found) setCheckin(found);
+        }
+      })
+      .finally(() => setLoaded(true));
+  }, []);
+
+  useEffect(() => {
+    if (loaded) saveMe(profile);
+  }, [profile, loaded]);
+
+  /* 사운드 */
+  useEffect(() => {
+    if (!loaded) return;
+    savePrefs(prefs);
+  }, [prefs, loaded]);
+  const soundRef = useRef<Prefs["sound"]>("off");
+  function changePrefs(next: Prefs) {
+    if (next.sound !== soundRef.current) {
+      playSound(next.sound, next.volume);
+      soundRef.current = next.sound;
+    } else if (next.volume !== prefs.volume) {
+      setVolume(next.volume);
+    }
+    setPrefs(next);
+  }
+  useEffect(() => () => playSound("off", 0), []);
+
+  /* 기수 기록 (출석부·내 보증금·랭킹) */
+  const refresh = useCallback(() => {
+    if (!room || !dates.length) return;
+    fetchCheckins(room.id, dates)
+      .then(setRecords)
+      .catch(() => {});
+  }, [room, dates]);
+  useEffect(() => {
+    refresh();
+    const id = window.setInterval(refresh, 20000);
+    return () => window.clearInterval(id);
+  }, [refresh]);
+
+  const todayBoard = records.filter((r) => r.date === today);
+  const settle = useMemo(
+    () => (dates.length ? settleDates(records, dates, now ?? new Date(), startTime) : null),
+    [records, dates, now, startTime]
+  );
+  const myRow = useMemo(() => {
+    const name = profile.userName.trim();
+    if (!name || !dates.length) return undefined;
+    const mine = records.filter((r) => r.user_name === name);
+    return settleDates(mine, dates, now ?? new Date(), startTime, [name]).rows[0];
+  }, [records, dates, now, startTime, profile.userName]);
+
+  /* 내 상태 → Presence */
+  const badge: StatusBadge = checkin?.is_completed
+    ? "done"
+    : seatIndex >= 0 && seatIndex < 100 && phaseNow?.phase.badge === "focus"
+      ? "focus"
+      : "break";
+
+  const mineState: AvatarState | null = useMemo(() => {
+    if (!entered || !profile.userName.trim()) return null;
+    return {
+      userName: profile.userName.trim(),
+      seatIndex,
+      statusBadge: badge,
+      todoText: (checkin?.todo_text ?? profile.todoText).trim(),
+      color: profile.color,
+      x: 0,
+      y: 0,
+      dir: "up",
+    };
+  }, [entered, profile.userName, profile.todoText, profile.color, seatIndex, badge, checkin?.todo_text]);
+
+  const { clientId, remotesRef, version, connected, sendMove } = usePresence(mineState, !isSupabaseConfigured);
+
+  // 자리 충돌: 같은 자리에 id 가 더 작은 실제 사용자가 있으면 내가 일어난다
+  useEffect(() => {
+    if (seatIndex < 0 || !clientId) return;
+    for (const r of remotesRef.current.values()) {
+      if (!r.npc && r.seatIndex === seatIndex && r.id < clientId) {
+        setSeatIndex(-1);
+        toast(`${r.userName}님이 먼저 앉았어요. 다른 자리를 골라 주세요`, "warn");
+        return;
+      }
+    }
+  }, [version, seatIndex, clientId, remotesRef, toast]);
+
+  const onlineCount = remotesRef.current.size + (mineState ? 1 : 0);
+
+  const meAvatar: MeAvatar | null = mineState
+    ? { userName: mineState.userName, color: mineState.color, badge, todo: mineState.todoText }
+    : null;
+
+  /* 액션 */
+  function enter() {
+    if (!profile.userName.trim()) {
+      toast("닉네임을 적어 주세요", "warn");
+      nameRef.current?.focus();
+      return;
+    }
+    setEntered(true);
+    toast("작업실에 들어왔어요 · 빈 책상을 눌러 앉아 보세요 🪑");
+  }
+
+  async function handleCheckin() {
+    if (!room || !now || busy) return;
+    setBusy(true);
+    const res = await createCheckin(room, profile.userName, profile.todoText, now);
+    setBusy(false);
+    if (!res.ok) {
+      toast(res.message, "warn");
+      return;
+    }
+    setCheckin(res.checkin);
+    setEntered(true);
+    refresh();
+    const c = res.checkin;
+    if (res.already) toast(`오늘은 이미 ${CHECKIN_LABEL[c.status]} 처리됐어요`, "info");
+    else
+      toast(
+        c.status === "present"
+          ? `출석 완료 · ${hhmm(c.checked_at)} 정시 🎉`
+          : `${CHECKIN_LABEL[c.status]} · ${hhmm(c.checked_at)} · 지각비 ${won(c.penalty_amount)}`,
+        c.status === "present" ? "ok" : "warn"
+      );
+  }
+
+  async function handleComplete() {
+    if (!checkin || busy) return;
+    if (!completeOpen) {
+      toast("2교시가 끝난 뒤(12:25~) 완주 체크할 수 있어요", "info");
+      return;
+    }
+    setBusy(true);
+    const res = await completeCheckin(checkin);
+    setBusy(false);
+    if (!res.ok) return toast(res.message, "warn");
+    setCheckin(res.checkin);
+    refresh();
+    toast("오늘 2시간 완주! 🎉 인증샷을 저장해 보세요");
+  }
+
+  async function handleCard() {
+    if (!checkin) return;
+    const ok = await saveLazyCard({
+      date: checkin.date,
+      userName: checkin.user_name,
+      todoText: checkin.todo_text ?? "",
+      statusLabel: CHECKIN_LABEL[checkin.status],
+      checkedAt: hhmm(checkin.checked_at),
+      fileName: `lazyz-${checkin.date}-${checkin.user_name}.png`,
+    });
+    toast(ok ? "인증샷을 저장했어요 · 인스타 스토리에 올려 보세요" : "저장에 실패했어요", ok ? "ok" : "warn");
+  }
+
+  const predicted = clock ? judgeCheckin(clock, startTime) : "present";
+  const meetUrl = room?.meet_url || "https://meet.google.com/";
+  const ranking = [...todayBoard].sort((a, b) => a.checked_at.localeCompare(b.checked_at));
+
+  return (
+    <div className="min-h-screen">
+      <ControlBar
+        roomTitle={room?.title ?? "게으른즈 온라인"}
+        meetUrl={meetUrl}
+        startTime={startTime}
+        clock={clock}
+        phaseNow={phaseNow}
+        simulated={simulated}
+        online={onlineCount}
+        connected={connected}
+        prefs={prefs}
+        onPrefs={changePrefs}
+        demoControls={demoControls}
+        onSim={setSim}
+      />
+
+      <main className="mx-auto grid max-w-[1320px] gap-4 px-3 pb-10 pt-4 sm:px-4 lg:grid-cols-[1fr_340px]">
+        {/* ---- 맵 ---- */}
+        <section className="min-w-0">
+          {phaseNow?.phase.key === "break" && (
+            <p className="mb-2 rounded-xl bg-butter px-3 py-2 text-[12.5px] font-bold text-ink">
+              ☕ 휴식 시간이에요 · 무료 Meet 60분 제한 때문에 끊겼다면 위 버튼으로 <b>재입장</b>해 주세요.
+            </p>
+          )}
+          <WorldCanvas
+            theme={prefs.theme}
+            me={meAvatar}
+            seatIndex={seatIndex}
+            onSeatChange={(i) => {
+              setSeatIndex(i);
+              if (i >= 100) toast("라운지 소파에 앉았어요 ☕", "info");
+              else if (i >= 0) toast(`${i + 1}번 책상에 앉았어요 🪑`);
+            }}
+            remotesRef={remotesRef}
+            sendMove={sendMove}
+            onOpenBoard={() => setBoardOpen(true)}
+            onOpenHost={() => setHostOpen(true)}
+            onNeedName={() => {
+              toast("오른쪽에 닉네임을 적고 입장해 주세요", "info");
+              nameRef.current?.focus();
+            }}
+            onInfo={(m) => toast(m, "info")}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11.5px] font-semibold text-sub">
+            <span>✏️ 자습존 책상 = 🔥 집중중 (교시 중)</span>
+            <span>🛋 라운지 = ☕ 휴식중</span>
+            <span>📋 보드 클릭 = 규칙·랭킹</span>
+            <span>🎤 단상 클릭 = 호스트 공지</span>
+          </div>
+          {!isSupabaseConfigured && (
+            <p className="mt-3 rounded-xl border border-dashed border-[#DCCDB4] bg-[#FBF5EA] px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#8A7458]">
+              🧪 데모 모드 · Supabase 키가 없어 기록은 이 브라우저에만 저장되고, 같은 브라우저의 다른 탭과만 실시간으로
+              보여요. 이웃 6명은 가상 NPC예요. 위의 <b>데모 교시 전환</b> 버튼으로 시간대를 바꿔 테스트할 수 있어요.
+            </p>
+          )}
+        </section>
+
+        {/* ---- 사이드바 ---- */}
+        <aside className="space-y-4">
+          <section className="card p-4">
+            {!checkin ? (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-extrabold">{entered ? "오늘 출석 체크" : "작업실 입장"}</h2>
+                  <span className={cn("rounded-full px-2 py-0.5 text-[10.5px] font-extrabold", statusTone[predicted])}>
+                    지금 출석하면 {CHECKIN_LABEL[predicted]}
+                  </span>
+                </div>
+                <label className="label mt-3 block" htmlFor="nick">
+                  닉네임
+                </label>
+                <input
+                  id="nick"
+                  ref={nameRef}
+                  className="field mt-1"
+                  maxLength={20}
+                  placeholder="단톡방 닉네임 그대로"
+                  value={profile.userName}
+                  onChange={(e) => setProfile((p) => ({ ...p, userName: e.target.value }))}
+                  onKeyDown={(e) => e.key === "Enter" && !entered && enter()}
+                />
+                <div className="mt-2 flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-sub">아바타</span>
+                  {AVATAR_COLORS.map((c, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={`아바타 색 ${i + 1}`}
+                      onClick={() => setProfile((p) => ({ ...p, color: i }))}
+                      className={cn(
+                        "h-6 w-6 rounded-full border-2 transition",
+                        profile.color === i ? "scale-110 border-carrot" : "border-white"
+                      )}
+                      style={{ background: c.body }}
+                    />
+                  ))}
+                </div>
+                <label className="label mt-3 block" htmlFor="todo">
+                  오늘 할 일 1줄
+                </label>
+                <input
+                  id="todo"
+                  className="field mt-1"
+                  maxLength={80}
+                  placeholder="예) 포트폴리오 2장 정리"
+                  value={profile.todoText}
+                  onChange={(e) => setProfile((p) => ({ ...p, todoText: e.target.value }))}
+                  onKeyDown={(e) => e.key === "Enter" && void handleCheckin()}
+                />
+                <div className="mt-3 flex gap-2">
+                  {!entered && (
+                    <button type="button" onClick={enter} className="btn btn-line h-12 flex-1 text-[13.5px]">
+                      🚪 입장만
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCheckin}
+                    disabled={busy || !room}
+                    className="btn btn-primary h-12 flex-[2] text-[14.5px]"
+                  >
+                    ⏰ {busy ? "기록 중…" : "출석 체크"}
+                  </button>
+                </div>
+                <p className="mt-2 text-[10.5px] leading-relaxed text-[#A08D76]">
+                  {isSupabaseConfigured ? "판정은 서버 시간 기준이에요. " : ""}~10:30:59 출석 · 10:31~40 3천 · 10:41~11:00 4천 ·
+                  11:01~30 5천 · 11:31~ 불참 1만
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11.5px] font-bold text-sub">
+                      {checkin.user_name} · {hhmm(checkin.checked_at)} 출석
+                    </p>
+                    <p className="mt-1 text-[16px] font-extrabold leading-snug">📝 {checkin.todo_text}</p>
+                  </div>
+                  <span className={cn("flex-none rounded-full px-2 py-0.5 text-[11px] font-extrabold", statusTone[checkin.status])}>
+                    {CHECKIN_LABEL[checkin.status]}
+                  </span>
+                </div>
+                {checkin.is_completed ? (
+                  <>
+                    <p className="mt-3 rounded-xl bg-mint-soft px-3 py-2 text-[12.5px] font-bold text-mint-deep">
+                      ✅ 오늘 2시간 완주!
+                    </p>
+                    <button type="button" onClick={handleCard} className="btn btn-ink mt-2.5 h-12 w-full text-[14px]">
+                      📸 완주 인증샷 저장
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleComplete}
+                    disabled={busy}
+                    className={cn("btn mt-3 h-12 w-full text-[14px]", completeOpen ? "btn-primary" : "btn-soft")}
+                  >
+                    {completeOpen ? "✅ 오늘 할 일 완주!" : `🔒 ${phaseClock(COMPLETE_OPEN_OFFSET, startTime)} 이후 완주 체크`}
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* 내 보증금 */}
+          <section className="card p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[14px] font-extrabold">내 보증금</h2>
+              <span className="text-[10.5px] font-bold text-sub">{room?.title}</span>
+            </div>
+            {profile.userName.trim() ? (
+              <>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-[#FBF5EA] px-3 py-2">
+                    <p className="text-[10px] font-bold text-sub">남은 보증금</p>
+                    <p className="stat-num text-[20px] text-mint-deep">{won(myRow?.refund ?? DEPOSIT)}</p>
+                  </div>
+                  <div className="rounded-xl bg-[#FBF5EA] px-3 py-2">
+                    <p className="text-[10px] font-bold text-sub">누적 지각비</p>
+                    <p className="stat-num text-[20px] text-[#A63A22]">{won(myRow?.totalPenalty ?? 0)}</p>
+                  </div>
+                </div>
+                <div className="mt-2.5 grid grid-cols-5 gap-1.5">
+                  {dates.map((d, i) => {
+                    const cell: SettleCell = myRow?.cells[i] ?? (d < today ? "absent" : "pending");
+                    return (
+                      <div key={d} className="text-center">
+                        <p className={cn("text-[10px] font-bold", d === today ? "text-carrot" : "text-sub")}>
+                          {WEEKDAY_LABEL[i]}
+                        </p>
+                        <div
+                          className={cn(
+                            "mt-0.5 flex h-8 items-center justify-center rounded-lg text-[12px] font-extrabold",
+                            cellView[cell].cls,
+                            d === today && "ring-2 ring-carrot/30"
+                          )}
+                        >
+                          {cellView[cell].label}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-[10.5px] leading-relaxed text-[#A08D76]">
+                  보증금 {won(DEPOSIT)} − 지각비 = 금요일 환급. 개근하면 다른 사람 지각비를 N빵으로 더 받아요
+                  {settle && settle.perfectCount > 0 && myRow?.perfect && (
+                    <b className="text-mint-deep"> (현재 예상 +{won(settle.bonusEach)})</b>
+                  )}
+                  .
+                </p>
+              </>
+            ) : (
+              <p className="mt-2 text-[12px] font-semibold text-sub">닉네임을 적으면 이번 기수 기록이 보여요.</p>
+            )}
+          </section>
+
+          {/* 오늘의 출석부 */}
+          <section className="card p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[14px] font-extrabold">오늘의 출석부</h2>
+              <span className="text-[11px] font-bold text-sub">
+                {todayBoard.length}명 · 완주 {todayBoard.filter((b) => b.is_completed).length}
+              </span>
+            </div>
+            {ranking.length === 0 ? (
+              <p className="mt-3 rounded-xl bg-[#FBF5EA] px-3 py-4 text-center text-[12px] font-semibold text-sub">
+                아직 아무도 출석하지 않았어요.
+              </p>
+            ) : (
+              <ul className="mt-2.5 max-h-[300px] space-y-1.5 overflow-y-auto pr-1">
+                {ranking.map((b) => (
+                  <li key={b.id} className="flex items-center gap-2 rounded-xl bg-[#FBF5EA] px-2.5 py-2">
+                    <span className="w-10 flex-none text-[11px] font-bold tabular-nums text-sub">{hhmm(b.checked_at)}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12.5px] font-extrabold">
+                        {b.user_name} {b.is_completed && "✅"}
+                      </span>
+                      <span className="block truncate text-[11px] text-sub">{b.todo_text}</span>
+                    </span>
+                    <span className={cn("flex-none rounded-full px-1.5 py-0.5 text-[10px] font-extrabold", statusTone[b.status])}>
+                      {CHECKIN_LABEL[b.status]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </aside>
+      </main>
+
+      {/* 규칙·랭킹 보드 */}
+      <Modal open={boardOpen} onClose={() => setBoardOpen(false)} title="📋 규칙 · 랭킹 보드">
+        <h3 className="text-[13px] font-extrabold">오늘 일찍 온 순서</h3>
+        {ranking.length === 0 ? (
+          <p className="mt-1 text-[12px] text-sub">아직 출석한 사람이 없어요.</p>
+        ) : (
+          <ol className="mt-1.5 space-y-1">
+            {ranking.slice(0, 10).map((b, i) => (
+              <li key={b.id} className="flex items-center gap-2 text-[12.5px]">
+                <span className="w-6 font-extrabold text-carrot">{i < 3 ? ["🥇", "🥈", "🥉"][i] : `${i + 1}`}</span>
+                <span className="flex-1 font-bold">{b.user_name}</span>
+                <span className="tabular-nums text-sub">{hhmm(b.checked_at)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <h3 className="mt-4 text-[13px] font-extrabold">이번 기수 개근 현황</h3>
+        <p className="mt-1 text-[12px] text-sub">
+          {settle && settle.rows.length
+            ? `개근 ${settle.perfectCount}명 · 지각비 풀 ${won(settle.pool)} · 개근 1인당 예상 보너스 ${won(settle.bonusEach)}`
+            : "아직 기록이 없어요."}
+        </p>
+        {settle && settle.rows.filter((r) => r.perfect).length > 0 && (
+          <p className="mt-1 text-[12px] font-bold text-mint-deep">
+            🏅 {settle.rows.filter((r) => r.perfect).map((r) => r.name).join(" · ")}
+          </p>
+        )}
+        <h3 className="mt-4 text-[13px] font-extrabold">시간표 (KST)</h3>
+        <ul className="mt-1.5 divide-y divide-dashed divide-line text-[12.5px]">
+          {PHASES.map((p) => (
+            <li key={p.key} className="flex gap-3 py-1.5">
+              <span className="w-[96px] font-bold tabular-nums text-sub">
+                {phaseClock(p.from, startTime)}–{phaseClock(p.to, startTime)}
+              </span>
+              <span className="font-semibold">{p.label}</span>
+            </li>
+          ))}
+        </ul>
+        <h3 className="mt-4 text-[13px] font-extrabold">지각비 (보증금 {won(DEPOSIT)})</h3>
+        <ul className="mt-1.5 grid grid-cols-2 gap-1.5 text-[12px] sm:grid-cols-3">
+          {(["present", "late1", "late2", "late3", "absent"] as CheckinStatus[]).map((s) => (
+            <li key={s} className={cn("rounded-xl px-2.5 py-1.5 font-bold", statusTone[s])}>
+              {CHECKIN_LABEL[s]} · {CHECKIN_PENALTY[s] ? won(CHECKIN_PENALTY[s]) : "0원"}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-[11.5px] leading-relaxed text-sub">
+          ~10:30:59 출석 · 10:31~40 지각1 · 10:41~11:00 지각2 · 11:01~30 지각3 · 11:31~ 또는 미출석은 불참. 금요일에 (보증금 −
+          지각비)를 돌려받고, 모인 지각비는 5일 개근자끼리 N빵해요.
+        </p>
+      </Modal>
+
+      {/* 호스트 단상 */}
+      <Modal open={hostOpen} onClose={() => setHostOpen(false)} title="🎤 호스트 단상">
+        <p className="text-[14px] font-extrabold">{room?.title}</p>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-sub">
+          매일 {phaseClock(-5, startTime)} 입장 · {startTime} 출석 마감 · 50분 × 2교시. 캠은 Google Meet에서 켜 주세요.
+          무료 Meet는 60분 제한이 있어서 휴식 시간({phaseClock(55, startTime)})에 다시 들어와야 해요.
+        </p>
+        <a href={meetUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary mt-3 h-12 w-full text-[14px]">
+          📹 Google Meet 캠방 입장
+        </a>
+        <Link href="/admin/" className="btn btn-soft mt-2 h-10 w-full text-[12.5px]">
+          호스트 페이지 (PIN 필요)
+        </Link>
+      </Modal>
+    </div>
+  );
+}
