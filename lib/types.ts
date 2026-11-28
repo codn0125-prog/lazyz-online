@@ -88,12 +88,14 @@ export interface RemoteAvatar extends AvatarState {
   /** 잠깐 머리 위에 뜨는 이모트 (👋 인사 · 🙇 꾸벅 · 🙆 기지개) */
   emote?: string;
   emoteUntil?: number;
+  /** 마지막으로 점프한 시각 (ms) */
+  jumpAt?: number;
 }
 
 /** 인사 · 쪽지 (실시간 전송만, 저장 안 함) */
 export interface SocialEvent {
   id: string;
-  kind: "wave" | "bow" | "note" | "stretch" | "coffee" | "poke";
+  kind: "wave" | "bow" | "note" | "stretch" | "coffee" | "poke" | "jump";
   from: string;
   fromName: string;
   /** null = 방 전체 */

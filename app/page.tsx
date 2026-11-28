@@ -13,7 +13,9 @@ import { lowEndDevice, ThreeBoundary, webglAvailable } from "@/components/ThreeB
 import { Community } from "@/components/Community";
 import { MyDay } from "@/components/MyDay";
 import { FocusMode } from "@/components/FocusMode";
-import { addBoard, NOTICES } from "@/lib/board";
+import { PhotoPrompt } from "@/components/PhotoPrompt";
+import { photoPromptedToday } from "@/lib/board";
+import { NOTICES } from "@/lib/board";
 import { fetchRoomNote, loadLife, planFor, saveLife, SOUVENIR_MIN, EMPTY_LIFE, type Life, type RoomNote } from "@/lib/social";
 import type { SocialEvent } from "@/lib/types";
 
@@ -138,6 +140,7 @@ export default function RoomPage() {
   const [cup, setCup] = useState<{ from: string; until: number } | null>(null);
   const [pin, setPin] = useState("");
   const [focusOpen, setFocusOpen] = useState(false);
+  const [photoSeat, setPhotoSeat] = useState<string | null>(null);
   /* 넓은 화면(1024px~)이면 출석 카드는 오른쪽, 좁으면 맵 위 */
   const [wide, setWide] = useState(true);
   useEffect(() => {
@@ -351,10 +354,6 @@ export default function RoomPage() {
   /* 스탠드 켜고 앉은 1분마다 공부 기록 +1 · 20분이면 기념 소품 안내 */
   const lifeRef = useRef(life);
   lifeRef.current = life;
-  const mineNameRef = useRef("");
-  mineNameRef.current = mineState?.userName ?? "";
-  const roomIdRef = useRef<string | null>(null);
-  roomIdRef.current = room?.id ?? null;
 
   /* 교시가 바뀌면 알림 (소리 + 브라우저 알림) */
   const phaseKey = phaseNow?.phase.key;
@@ -382,10 +381,6 @@ export default function RoomPage() {
       const l = lifeRef.current;
       const todayMin = (l.log[today] ?? 0) + 1;
       const next: Life = { ...l, log: { ...l.log, [today]: todayMin } };
-      if (todayMin % 50 === 0 && mineNameRef.current) {
-        void addBoard(roomIdRef.current, { kind: "tree", user_name: mineNameRef.current }).then(() => setBoardKey((k) => k + 1));
-        toast("🌳 50분 집중! 기수 정원에 나무 한 그루를 심었어요");
-      }
       if (todayMin >= SOUVENIR_MIN && l.souvenirDate !== today) {
         next.souvenirDate = today;
         toast(`🎁 오늘 ${SOUVENIR_MIN}분 앉았어요! 꾸미기에서 새 소품을 확인해 보세요`);
@@ -503,6 +498,26 @@ export default function RoomPage() {
           : `${CHECKIN_LABEL[c.status]} · ${hhmm(c.checked_at)} · 지각비 ${won(c.penalty_amount)}`,
         c.status === "present" ? "ok" : "warn"
       );
+  }
+
+  /** 출석 시간대(시작 30분 전 ~ 불참 마감)에 책상에 앉으면 자동 출석. 처리했으면 true */
+  function autoCheckinOnSit() {
+    if (checkin || busy || !room || !clock) return false;
+    const nowMin = clock.hours * 60 + clock.minutes;
+    const st = hhmmToMin(startTime);
+    if (!dates.includes(today) || nowMin < st - 30 || nowMin > st + 60) return false;
+    if (!profile.todoText.trim()) {
+      toast("앉았어요! 출석 카드에 오늘 할 일 1줄만 적으면 출석돼요", "info");
+      document.getElementById("todo")?.focus();
+      return true;
+    }
+    if (!/^[0-9]{4}$/.test(pin)) {
+      toast("앉았어요! 닉네임 비밀번호 4자리만 적으면 출석돼요", "info");
+      document.getElementById("mpin")?.focus();
+      return true;
+    }
+    void handleCheckin();
+    return true;
   }
 
   async function handleComplete() {
@@ -639,7 +654,10 @@ export default function RoomPage() {
                     {busy ? "기록 중…" : "출석 체크"}
                   </button>
                 </div>
-                <p className="mt-2 text-[10.5px] leading-relaxed text-[#A08D76]">
+                <p className="mt-2 text-[10.5px] font-bold leading-relaxed text-ink">
+                  출석 시간(시작 30분 전~)에 작업실 책상에 앉으면 자동으로 출석돼요.
+                </p>
+                <p className="mt-1 text-[10.5px] leading-relaxed text-[#A08D76]">
                   {isSupabaseConfigured ? "판정은 서버 시간 기준이에요. " : ""}~10:30:59 출석 · 10:31~40 3천 · 10:41~11:00 4천 ·
                   11:01~30 5천 · 11:31~ 불참 1만
                 </p>
@@ -725,46 +743,6 @@ export default function RoomPage() {
       <main className="mx-auto grid max-w-[1320px] gap-4 px-3 pb-10 pt-4 sm:px-4 lg:grid-cols-[1fr_340px]">
         {/* ---- 맵 ---- */}
         <section className="min-w-0">
-          {!wide && <div className="mb-4">{checkinCard}</div>}
-          {phaseNow?.phase.key === "break" && (
-            <p className="mb-2 border-l-4 border-ink bg-butter px-3 py-2 text-[12.5px] font-bold text-ink">
-              ☕ 휴식 시간이에요 · 무료 Meet 60분 제한 때문에 끊겼다면 위 버튼으로 <b>재입장</b>해 주세요.
-            </p>
-          )}
-          {inviter && (
-            <p className="mb-2 flex items-center gap-2 border-l-4 border-sky bg-paper px-3 py-2 text-[12.5px] font-bold text-ink">
-              {inviter}님이 같이 앉자고 불렀어요 · 지금 {onlineCount}명 같이 있어요
-              <button type="button" className="ml-auto text-sub" onClick={() => setInviter(null)} aria-label="닫기">
-                ✕
-              </button>
-            </p>
-          )}
-          {roomNote && entered && (
-            <p className="mb-2 flex items-center gap-2 border-l-4 border-butter bg-paper px-3 py-2 text-[12.5px] font-semibold text-ink">
-              누군가 남긴 한마디 — “{roomNote.text}”
-              <button type="button" className="ml-auto text-sub" onClick={() => setRoomNote(null)} aria-label="닫기">
-                ✕
-              </button>
-            </p>
-          )}
-          <div className="mb-2 flex items-center justify-end gap-1 text-[11.5px] font-bold">
-            <span className="mr-1 text-sub">맵 보기</span>
-            {(["3d", "2d"] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={prefs.view === v}
-                onClick={() => changePrefs({ ...prefs, view: v })}
-                className={
-                  prefs.view === v
-                    ? "rounded-[6px] border-[1.5px] border-ink bg-ink px-2.5 py-1 text-paper"
-                    : "rounded-[6px] border-[1.5px] border-ink/30 px-2.5 py-1 text-sub hover:border-ink"
-                }
-              >
-                {v === "3d" ? "3D" : "2D · 가벼움"}
-              </button>
-            ))}
-          </div>
           <WorldView
             mode={prefs.view}
             onFail={() => {
@@ -777,7 +755,10 @@ export default function RoomPage() {
             onSeatChange={(i) => {
               setSeatIndex(i);
               if (i >= 100) toast("라운지 소파에 앉았어요 ☕", "info");
-              else if (i >= 0) toast(`${i + 1}번 책상에 앉았어요 🪑`);
+              else if (i >= 0) {
+                if (!autoCheckinOnSit()) toast(`${i + 1}번 책상에 앉았어요 🪑`);
+                if (!photoPromptedToday()) window.setTimeout(() => setPhotoSeat(`${i + 1}번 책상`), 900);
+              }
             }}
             remotesRef={remotesRef}
             sendMove={sendMove}
@@ -792,6 +773,7 @@ export default function RoomPage() {
             online={onlineCount}
             topInfo={`${room?.title ?? "작업실"} · 지금 ${onlineCount}명 · ${phaseNow?.phase.label ?? ""}`}
             onFocusMode={() => setFocusOpen(true)}
+            onJump={() => sendSocial("jump", null)}
             paused={focusOpen}
             tod={prefs.tod}
             weather={prefs.weather}
@@ -833,12 +815,56 @@ export default function RoomPage() {
             }}
             onFocusMode={() => setFocusOpen(true)}
           />
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 font-mono text-[11px] text-sub">
-            <span>책상 = 집중</span>
-            <span>라운지 = 휴식</span>
-            <span>보드 = 규칙·랭킹</span>
-            <span>단상 = 호스트 공지</span>
-            <span>쥐를 누르면 인사·커피·쪽지</span>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-sub">
+              <span>책상 = 집중</span>
+              <span>라운지 = 휴식</span>
+              <span>보드 = 규칙·랭킹</span>
+              <span>단상 = 호스트 공지</span>
+              <span>쥐를 누르면 인사·커피·쪽지</span>
+            </div>
+            <div className="flex items-center gap-1 text-[11.5px] font-bold">
+              <span className="mr-1 text-sub">맵 보기</span>
+              {(["3d", "2d"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={prefs.view === v}
+                  onClick={() => changePrefs({ ...prefs, view: v })}
+                  className={
+                    prefs.view === v
+                      ? "rounded-[6px] border-[1.5px] border-ink bg-ink px-2.5 py-1 text-paper"
+                      : "rounded-[6px] border-[1.5px] border-ink/30 px-2.5 py-1 text-sub hover:border-ink"
+                  }
+                >
+                  {v === "3d" ? "3D" : "2D · 가벼움"}
+                </button>
+              ))}
+            </div>
+          </div>
+          {!wide && <div className="mt-4">{checkinCard}</div>}
+          <div className="mt-3">
+          {phaseNow?.phase.key === "break" && (
+            <p className="mb-2 border-l-4 border-ink bg-butter px-3 py-2 text-[12.5px] font-bold text-ink">
+              ☕ 휴식 시간이에요 · 무료 Meet 60분 제한 때문에 끊겼다면 위 버튼으로 <b>재입장</b>해 주세요.
+            </p>
+          )}
+          {inviter && (
+            <p className="mb-2 flex items-center gap-2 border-l-4 border-sky bg-paper px-3 py-2 text-[12.5px] font-bold text-ink">
+              {inviter}님이 같이 앉자고 불렀어요 · 지금 {onlineCount}명 같이 있어요
+              <button type="button" className="ml-auto text-sub" onClick={() => setInviter(null)} aria-label="닫기">
+                ✕
+              </button>
+            </p>
+          )}
+          {roomNote && entered && (
+            <p className="mb-2 flex items-center gap-2 border-l-4 border-butter bg-paper px-3 py-2 text-[12.5px] font-semibold text-ink">
+              누군가 남긴 한마디 — “{roomNote.text}”
+              <button type="button" className="ml-auto text-sub" onClick={() => setRoomNote(null)} aria-label="닫기">
+                ✕
+              </button>
+            </p>
+          )}
           </div>
           {!isSupabaseConfigured && (
             <p className="mt-3 border-l-4 border-line bg-paper px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#8A7458]">
@@ -1023,6 +1049,16 @@ export default function RoomPage() {
         )}
       </Modal>
 
+      <PhotoPrompt
+        open={!!photoSeat}
+        onClose={() => setPhotoSeat(null)}
+        roomId={room?.id ?? null}
+        me={mineState?.userName ?? null}
+        seatLabel={photoSeat ?? ""}
+        onUploaded={() => setBoardKey((k) => k + 1)}
+        toast={toast}
+      />
+
       <FocusMode
         open={focusOpen}
         phaseLabel={phaseNow?.phase.label ?? ""}
@@ -1039,11 +1075,11 @@ export default function RoomPage() {
 
       <Modal open={guideOpen} onClose={() => setGuideOpen(false)} title="처음 왔어요? 사용법">
         <ol className="list-decimal space-y-2 pl-5 text-[13px] font-semibold leading-relaxed">
-          <li>출석 카드에 <b>닉네임</b>, <b>비밀번호 4자리</b>, <b>오늘 할 일 1줄</b>을 적고 <b>출석 체크</b>해요. 10:30:59까지 출석이면 지각비 0원!</li>
+          <li>출석 카드에 <b>닉네임</b>, <b>비밀번호 4자리</b>, <b>오늘 할 일 1줄</b>을 적고 <b>출석 체크</b>해요. 출석 시간에 작업실 <b>책상에 앉기만 해도 자동 출석</b>돼요. 10:30:59까지 출석이면 지각비 0원!</li>
           <li>위의 <b>Google Meet 캠방 입장</b>으로 캠을 켜요. 무료 Meet는 60분 제한이라 11:25 휴식 때 같은 링크로 다시 들어와요.</li>
-          <li>작업실에서 <b>빈자리 앉기</b>를 누르면 책상 스탠드가 켜지고 집중 시간이 쌓여요. 50분마다 기수 정원에 나무가 한 그루 자라요 🌳</li>
+          <li>작업실에서 <b>빈자리 앉기</b>를 누르면 책상 스탠드가 켜지고 집중 시간이 쌓여요. 폰은 <b>폰 내려놓기</b>로 엎어 둬요.</li>
           <li><b>나의 하루</b>에 컨디션·오늘 목표를 적고, 끝나면 ○△×로 체크해요. 내일 첫 50분 할 일을 적어 두면 내일 아침 다시 보여 줘요.</li>
-          <li>내 자리 사진은 <b>착석 인증</b>에, 기쁜 일은 <b>좋은 소식</b>에, 점심은 <b>같이 먹어요</b>에 올려요.</li>
+          <li>내 자리 사진은 <b>착석 인증</b>에, 기쁜 일은 <b>좋은 소식</b>에, 작업할 때 듣는 노래는 <b>노동요</b>에 올려요.</li>
           <li>다른 쥐를 누르면 👋 인사하거나 ✉️ 쪽지를 보낼 수 있어요. 아래 탭바에서 계획·꾸미기·분위기를 바꿔요.</li>
           <li>12:25 이후 <b>완주 체크</b>하고 인증샷을 저장해요. 금요일엔 <b>이번 주 결산 카드</b>로 지각비·환급액을 확인해요.</li>
         </ol>

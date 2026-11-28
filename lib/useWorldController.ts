@@ -62,6 +62,8 @@ export interface WorldProps {
   onFocusMode?: () => void;
   /** 화면 그리기 멈춤 (폰 내려놓기 중 배터리 아끼기) */
   paused?: boolean;
+  /** 스페이스바 점프를 다른 사람에게 알리기 */
+  onJump?: () => void;
 }
 
 export const SPEED = 92; // px/s
@@ -81,6 +83,8 @@ export function useWorldController(props: WorldProps) {
   const nearRef = useRef<Seat | null>(null);
   const [near, setNear] = useState<Seat | null>(null);
   const wasMoving = useRef(false);
+  /** 마지막 점프 시각 (ms) */
+  const jumpAt = useRef(0);
 
   // 자리 prop 이 바뀌면 위치 맞추기
   useEffect(() => {
@@ -192,7 +196,13 @@ export function useWorldController(props: WorldProps) {
         if (!propsRef.current.me) return;
         e.preventDefault();
         keys.current.add(k);
-      } else if (k === "e" || k === " ") {
+      } else if (k === " ") {
+        if (!propsRef.current.me) return;
+        e.preventDefault();
+        if (propsRef.current.seatIndex >= 0 || Date.now() - jumpAt.current < 600) return;
+        jumpAt.current = Date.now();
+        propsRef.current.onJump?.();
+      } else if (k === "e") {
         if (!propsRef.current.me) return;
         e.preventDefault();
         if (propsRef.current.seatIndex >= 0) actions.current.standUp();
@@ -320,5 +330,5 @@ export function useWorldController(props: WorldProps) {
   const stepRef = useRef(step);
   stepRef.current = step;
 
-  return { propsRef, pos, path, near, nearRef, actions, stepRef };
+  return { propsRef, pos, path, near, nearRef, actions, stepRef, jumpAt };
 }

@@ -2,8 +2,7 @@
  * 게으른즈 커뮤니티 보드 (하나의 테이블 lazy_board 에 종류별로 저장)
  *  daily    : 나의 하루 (컨디션·주로 하는 일·내일 와요?·목표 결과 ○△×·내일 첫 50분 할 일)
  *  photo    : 착석 인증샷 (작게 줄인 JPEG)
- *  tree     : 기수 정원 나무 (50분 집중마다 한 그루)
- *  lunch    : 점심 모집 / join : 점심 손 들기
+ *  (tree · lunch · join 은 예전 기능이라 쓰지 않아요. DB 종류 목록에는 남겨 둬요)
  *  profile  : 멤버 프로필 / rolling : 롤링페이퍼
  *  news     : 오늘의 좋은 소식 / like : 좋은 소식 ❤️
  *  feedback : 게으른즈에 바라는 점 (호스트만 읽어요)
@@ -59,7 +58,6 @@ export interface ProfileData {
 export const CONDITIONS = ["😴", "😐", "🙂", "🔥"];
 export const CATEGORIES = ["공부", "취준", "영상편집", "디자인", "글쓰기", "개발", "기획", "기타"];
 export const RSVP = ["와요", "늦어요", "못 와요"];
-export const LUNCH_MENUS = ["김치찌개", "돈까스", "국밥", "샐러드", "마라탕", "쌀국수", "짜장면", "제육볶음", "초밥", "햄버거"];
 export const NOTICES = [
   "게으른즈 온라인 작업실에 오신 걸 환영해요",
   "지각비는 전액 공동 간식비·개근 보너스로 쓰여요",
@@ -114,9 +112,7 @@ function seedDemo(): BoardRow[] {
   const rows: BoardRow[] = [
     row("news", "새벽고양이", "오늘 처음으로 알람 한 번에 일어났어요!", {}, null, 3),
     row("news", "익명", "어제 올린 포트폴리오에 연락이 왔어요 🙌", {}, null, 5),
-    row("news", "차분한여우", "점심 김치찌개 맛집 찾았어요", {}, null, 7),
-    row("lunch", "졸린판다", "돈까스", { time: "12:40" }, null, 2),
-    row("join", "부지런토끼", "", {}, "demo-lunch-졸린판다-돈까스-2", 1),
+    row("news", "차분한여우", "포트폴리오 첫 장 드디어 끝냈어요", {}, null, 7),
     row("profile", "새벽고양이", "", { hometown: "대구", job: "영상 크리에이터", recent: "브이로그 편집", line: "매일 한 컷씩", collab: "썸네일 같이 고민할 사람" }),
     row("profile", "차분한여우", "", { hometown: "서울", job: "디자인 취준생", recent: "포트폴리오 정리", line: "천천히 꾸준히" }),
     row("profile", "졸린판다", "", { hometown: "부산", job: "개발자", recent: "사이드 프로젝트", line: "잠은 죽어서", collab: "기획자 구해요" }),
@@ -126,7 +122,6 @@ function seedDemo(): BoardRow[] {
     row("song", "새벽고양이", "편집할 때 이거 틀면 손이 빨라져요", { title: "Sunday Morning", artist: "Maroon 5", color: "#8EC9EE" }, null, 2),
     row("song", "졸린판다", "코딩용 가사 없는 노래", { title: "Lofi Study Mix", artist: "Various", color: "#F2DD6B" }, null, 6),
   ];
-  for (let i = 0; i < 9; i++) rows.push(row("tree", ["새벽고양이", "차분한여우", "졸린판다"][i % 3], "", {}, null, 10 + i));
   return rows;
 }
 
@@ -274,6 +269,34 @@ export function hiddenNames(): string[] {
 }
 export function setHiddenNames(names: string[]) {
   window.localStorage.setItem(BLOCK_LS, JSON.stringify([...new Set(names)].slice(-200)));
+}
+
+/* --- 착석 인증샷 ------------------------------------------------------------------ */
+
+const PHOTO_DAY_LS = "lazyz-online-photo-day";
+
+/** 사진을 줄여서 오늘의 착석 인증으로 올려요 */
+export async function uploadDeskPhoto(roomId: string | null, me: string, file: File) {
+  const img = await shrinkImage(file);
+  const res = await addBoard(roomId, { kind: "photo", user_name: me, data: { img } });
+  if (res.ok) markPhotoPrompted();
+  return res;
+}
+
+/** 오늘 인증샷 팝업을 이미 띄웠거나 올렸는지 */
+export function photoPromptedToday() {
+  try {
+    return window.localStorage.getItem(PHOTO_DAY_LS) === today();
+  } catch {
+    return true;
+  }
+}
+export function markPhotoPrompted() {
+  try {
+    window.localStorage.setItem(PHOTO_DAY_LS, today());
+  } catch {
+    /* ignore */
+  }
 }
 
 /* --- 사진 줄이기 --------------------------------------------------------------------- */

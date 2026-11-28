@@ -117,12 +117,12 @@ export function WorldCanvas(props: WorldProps) {
       for (const r of P.remotesRef.current.values()) {
         items.push({
           y: r.y,
-          draw: () => drawAvatar(ctx, r.x, r.y, r.color, r.dir, r.moving || Math.hypot(r.tx - r.x, r.ty - r.y) > 1, r.seatIndex >= 0, t),
+          draw: () => drawAvatar(ctx, r.x, r.y - hop(r.jumpAt ?? 0), r.color, r.dir, r.moving || Math.hypot(r.tx - r.x, r.ty - r.y) > 1, r.seatIndex >= 0, t),
         });
         labels.push({ x: r.x, y: r.y, name: r.userName, badge: r.statusBadge, todo: r.todoText, isMe: false, atDesk: r.seatIndex >= 0 && r.seatIndex < 100, emote: r.emoteUntil && r.emoteUntil > Date.now() ? r.emote : undefined });
       }
       if (me) {
-        items.push({ y: p.y + 0.1, draw: () => drawAvatar(ctx, p.x, p.y, me.color, p.dir, moving, P.seatIndex >= 0, t) });
+        items.push({ y: p.y + 0.1, draw: () => drawAvatar(ctx, p.x, p.y - hop(ctl.jumpAt.current), me.color, p.dir, moving, P.seatIndex >= 0, t) });
         labels.push({ x: p.x, y: p.y, name: me.userName, badge: me.badge, todo: me.todo, isMe: true, atDesk: P.seatIndex >= 0 && P.seatIndex < 100, emote: me.emote });
       }
       items.sort((a, b) => a.y - b.y);
@@ -240,4 +240,10 @@ export function WorldCanvas(props: WorldProps) {
       />
     </div>
   );
+}
+
+/** 점프 높이 (월드 px, 0.55초 포물선) */
+function hop(at: number) {
+  const k = (Date.now() - at) / 550;
+  return k >= 0 && k < 1 ? Math.sin(Math.PI * k) * 12 : 0;
 }

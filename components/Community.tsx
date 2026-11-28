@@ -1,6 +1,6 @@
 "use client";
 
-/* 게으른즈 커뮤니티: 목표 보드 · 착석 인증 · 기수 정원 · 점심 · 멤버 · 좋은 소식 · 롤링페이퍼 · 바라는 점 */
+/* 게으른즈 커뮤니티: 목표 보드 · 착석 인증 · 멤버 · 좋은 소식 · 노동요 · 롤링페이퍼 · 바라는 점 */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -11,9 +11,8 @@ import {
   ownerHash,
   removeBoard,
   setHiddenNames,
+  uploadDeskPhoto,
   latestBy,
-  LUNCH_MENUS,
-  shrinkImage,
   type BoardRow,
   type DailyData,
   type ProfileData,
@@ -147,7 +146,7 @@ export function Community(p: Props) {
   useEffect(() => {
     if (!p.today) return;
     let alive = true;
-    fetchBoard(p.roomId, ["daily", "photo", "tree", "lunch", "join", "profile", "rolling", "news", "like", "song"], {}).then((r) => alive && setRows(r));
+    fetchBoard(p.roomId, ["daily", "photo", "profile", "rolling", "news", "like", "song"], {}).then((r) => alive && setRows(r));
     return () => {
       alive = false;
     };
@@ -190,8 +189,6 @@ export function Community(p: Props) {
     <div className="mt-6 space-y-4">
       <GoalBoard {...p} rows={by.daily ?? []} />
       <Photos {...p} rows={(by.photo ?? []).filter((r) => r.date === p.today)} reload={reload} need={need} ctx={ctx} />
-      <Garden {...p} rows={(by.tree ?? []).filter((r) => !p.dates.length || r.date >= p.dates[0])} />
-      <Lunch {...p} lunches={(by.lunch ?? []).filter((r) => r.date === p.today)} joins={by.join ?? []} reload={reload} need={need} ctx={ctx} />
       <Members {...p} profiles={by.profile ?? []} rolling={by.rolling ?? []} reload={reload} need={need} ctx={ctx} />
       <News {...p} news={by.news ?? []} likes={by.like ?? []} reload={reload} need={need} ctx={ctx} />
       <Songs {...p} songs={by.song ?? []} reload={reload} need={need} ctx={ctx} />
@@ -292,8 +289,7 @@ function Photos(p: Props & { rows: BoardRow[]; reload: () => void; need: () => b
     if (!p.me) return;
     setBusy(true);
     try {
-      const img = await shrinkImage(f);
-      const res = await addBoard(p.roomId, { kind: "photo", user_name: p.me, data: { img } });
+      const res = await uploadDeskPhoto(p.roomId, p.me, f);
       if (!res.ok) p.toast(res.message ?? "올리지 못했어요", "warn");
       else p.toast(sorted.length === 0 ? "🥇 오늘 첫 착석 인증이에요!" : "착석 인증샷을 올렸어요 📸");
       p.reload();
@@ -358,158 +354,6 @@ function Photos(p: Props & { rows: BoardRow[]; reload: () => void; need: () => b
   );
 }
 
-/* --- 기수 정원 ---------------------------------------------------------------------- */
-
-const TREES = ["🌳", "🌲", "🌴", "🌳", "🌸", "🌲", "🍎", "🌳", "🌼", "🌲"];
-
-function Garden(p: Props & { rows: BoardRow[] }) {
-  const n = p.rows.length;
-  const goal = p.gardenGoal ?? 30;
-  const top = [...latestCount(p.rows)].sort((a, b) => b[1] - a[1]).slice(0, 3);
-  return (
-    <Win no={3} title="이번 기수 정원" badge={`${n}그루`} tone="#2F6B4F">
-      <div className="relative h-[92px] overflow-hidden rounded-xl border border-line" style={{ background: "linear-gradient(#BFE6FA 0 58%, #8FCB7A 58% 100%)" }}>
-        <div className="absolute inset-x-2 bottom-2 flex flex-wrap-reverse gap-0.5 text-[22px] leading-none">
-          {Array.from({ length: Math.min(n, 40) }, (_, i) => (
-            <span key={i}>{TREES[i % TREES.length]}</span>
-          ))}
-          {n === 0 && <span className="text-[12px] font-bold text-ink/60">🌱 아직 빈 땅이에요</span>}
-        </div>
-      </div>
-      <div className="mt-2 flex items-center justify-between text-[12.5px] font-bold">
-        <span>지금 {n}그루</span>
-        <span className="text-sub">{n >= goal ? "🎉 목표 달성!" : `목표 ${goal}그루까지 ${goal - n}그루`}</span>
-      </div>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#E5DCCB]">
-        <div className="h-full rounded-full bg-[#3E7D3A]" style={{ width: `${Math.min(100, (n / goal) * 100)}%` }} />
-      </div>
-      <p className="mt-2 text-[11.5px] font-semibold text-sub">
-        누구든 스탠드를 켜고 50분 집중할 때마다 나무가 한 그루씩 자라요 🌱 기수가 끝나면 많이 심은 사람이 명예의 전당에 올라요.
-      </p>
-      {top.length > 0 && (
-        <p className="mt-1 text-[12px] font-bold">
-          🏆 {top.map(([name, c], i) => `${["🥇", "🥈", "🥉"][i]} ${name} ${c}그루`).join("  ")}
-        </p>
-      )}
-    </Win>
-  );
-}
-
-function latestCount(rows: BoardRow[]) {
-  const m = new Map<string, number>();
-  rows.forEach((r) => m.set(r.user_name, (m.get(r.user_name) ?? 0) + 1));
-  return m;
-}
-
-/* --- 점심 -------------------------------------------------------------------------- */
-
-function Lunch(p: Props & { lunches: BoardRow[]; joins: BoardRow[]; reload: () => void; need: () => boolean; ctx: Ctx }) {
-  const [spin, setSpin] = useState(0);
-  const [pick, setPick] = useState<string | null>(null);
-  const [menu, setMenu] = useState("");
-  const [time, setTime] = useState("12:30");
-  const [spinning, setSpinning] = useState(false);
-  const menus = LUNCH_MENUS;
-  const seg = 360 / menus.length;
-  const colors = ["#FFD75E", "#FF9E6E", "#A6D8F5", "#A9DEC9", "#F3C9DA"];
-
-  function roll() {
-    if (spinning) return;
-    const idx = Math.floor(Math.random() * menus.length);
-    const turns = 5 * 360;
-    // 포인터는 위쪽(0deg). idx 칸의 가운데가 위로 오도록
-    const target = turns + (360 - (idx * seg + seg / 2));
-    setSpinning(true);
-    setPick(null);
-    setSpin((s) => s - (s % 360) + target);
-    window.setTimeout(() => {
-      setSpinning(false);
-      setPick(menus[idx]);
-      setMenu(menus[idx]);
-    }, 2600);
-  }
-
-  async function post() {
-    if (p.need() || !p.me) return;
-    if (!menu.trim()) return p.toast("메뉴를 적거나 돌림판을 돌려 주세요", "info");
-    const res = await addBoard(p.roomId, { kind: "lunch", user_name: p.me, text: menu.trim().slice(0, 30), data: { time } });
-    if (!res.ok) return p.toast(res.message ?? "", "warn");
-    p.toast(`🍚 ${menu} 같이 갈 사람 모집 시작!`);
-    setMenu("");
-    p.reload();
-  }
-
-  async function join(l: BoardRow) {
-    if (p.need() || !p.me) return;
-    const res = await addBoard(p.roomId, { kind: "join", user_name: p.me, target: l.id });
-    if (res.ok) p.toast(`🙋 ${l.text} 같이 가요!`);
-    p.reload();
-  }
-
-  const gradient = `conic-gradient(${menus.map((_, i) => `${colors[i % colors.length]} ${i * seg}deg ${(i + 1) * seg}deg`).join(",")})`;
-
-  return (
-    <Win no={4} title="오늘 점심 같이 먹어요" badge={`${p.lunches.length}건`} tone="#EBD35C">
-      <p className="mb-2 text-[12.5px] font-semibold">먹고 싶은 메뉴를 올리면 같이 갈 사람이 🙋 손을 들어요</p>
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="relative h-[150px] w-[150px] flex-none">
-          <div className="absolute left-1/2 top-[-6px] z-10 -translate-x-1/2 text-[18px]">🔻</div>
-          <div
-            className="relative h-full w-full rounded-full border-4 border-white shadow-lift"
-            style={{ background: gradient, transform: `rotate(${spin}deg)`, transition: spinning ? "transform 2.5s cubic-bezier(.17,.67,.2,1)" : "none" }}
-          >
-            {menus.map((m, i) => (
-              <span
-                key={m}
-                className="absolute left-1/2 top-1/2 origin-left text-[9.5px] font-extrabold text-ink"
-                style={{ transform: `rotate(${i * seg + seg / 2 - 90}deg) translateX(22px)` }}
-              >
-                {m}
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="min-w-[180px] flex-1 space-y-2">
-          <button type="button" onClick={roll} disabled={spinning} className="btn btn-soft h-9 w-full text-[12.5px]">
-            🎡 {spinning ? "돌아가는 중…" : "메뉴 돌림판 돌리기"}
-          </button>
-          {pick && <p className="text-[13px] font-extrabold">오늘은 <span className="text-carrot">{pick}</span> 어때요?</p>}
-          <div className="flex gap-1.5">
-            <input value={menu} onChange={(e) => setMenu(e.target.value)} maxLength={30} placeholder="메뉴 (예: 국밥)" className="field h-9 flex-1 text-[13px]" />
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="field h-9 w-[118px] text-[12.5px]" />
-          </div>
-          <button type="button" onClick={post} className="btn btn-primary h-9 w-full text-[12.5px]">
-            ＋ 점심 모집하기
-          </button>
-        </div>
-      </div>
-      <ul className="mt-3 space-y-1.5">
-        {p.lunches.length === 0 && <li className="text-[12px] font-semibold text-sub">아직 올라온 점심이 없어요. 오늘 뭐 먹을지 먼저 올려 보세요! 🍽</li>}
-        {p.lunches.map((l) => {
-          const who = [...new Set(p.joins.filter((j) => j.target === l.id).map((j) => j.user_name))];
-          const joined = !!p.me && (who.includes(p.me) || l.user_name === p.me);
-          return (
-            <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-[#FFF6EA] px-3 py-2 text-[12.5px]">
-              <b className="text-[13.5px]">🍽 {l.text}</b>
-              <span className="text-sub">{String(l.data.time ?? "")} · 모집 {l.user_name}</span>
-              <span className="text-sub">🙋 {[l.user_name, ...who].join(", ")} ({who.length + 1}명)</span>
-              <PostActions row={l} ctx={p.ctx} />
-              <button
-                type="button"
-                disabled={joined}
-                onClick={() => join(l)}
-                className="ml-auto rounded-full bg-carrot px-2.5 py-1 text-[11.5px] font-extrabold text-white disabled:bg-line disabled:text-sub"
-              >
-                {joined ? "같이 가요 ✓" : "🙋 손 들기"}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </Win>
-  );
-}
-
 /* --- 멤버 · 롤링페이퍼 --------------------------------------------------------------- */
 
 function Members(p: Props & { profiles: BoardRow[]; rolling: BoardRow[]; reload: () => void; need: () => boolean; ctx: Ctx }) {
@@ -525,7 +369,7 @@ function Members(p: Props & { profiles: BoardRow[]; rolling: BoardRow[]; reload:
   const collabCount = [...latest.values()].filter((r) => (r.data as ProfileData).collab).length;
 
   return (
-    <Win no={5} title="게으른즈 멤버" badge={`프로필 ${latest.size}명 · 협업 찾는 중 ${collabCount}명`} tone="#8EC9EE">
+    <Win no={3} title="게으른즈 멤버" badge={`프로필 ${latest.size}명 · 협업 찾는 중 ${collabCount}명`} tone="#8EC9EE">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-primary h-9 px-3 text-[12.5px]" onClick={() => !p.need() && setEdit(true)}>
           ✏️ 내 프로필 {latest.has(p.me ?? "") ? "고치기" : "만들기"}
@@ -679,7 +523,7 @@ function News(p: Props & { news: BoardRow[]; likes: BoardRow[]; reload: () => vo
     p.reload();
   }
   return (
-    <Win no={6} title="오늘의 좋은 소식" badge={`${p.news.length}개`} tone="#EBD35C">
+    <Win no={4} title="오늘의 좋은 소식" badge={`${p.news.length}개`} tone="#EBD35C">
       <p className="mb-2 text-[12.5px] font-semibold">작은 거라도 좋아요. 오늘 좋았던 일, 감사한 일, 자랑하고 싶은 일을 한 줄로!</p>
       <form
         className="flex flex-wrap gap-1.5"
@@ -737,7 +581,7 @@ function Songs(p: Props & { songs: BoardRow[]; reload: () => void; need: () => b
   const [line, setLine] = useState("");
   const [color, setColor] = useState(SONG_COLORS[0]);
   return (
-    <Win no={7} title="오늘의 노동요" badge={`${p.songs.length}곡`} tone="#8EC9EE">
+    <Win no={5} title="오늘의 노동요" badge={`${p.songs.length}곡`} tone="#8EC9EE">
       <p className="mb-2 text-[12.5px] font-semibold">작업할 때 듣는 노래를 한 곡 남겨요. 누르면 유튜브에서 바로 찾아 줘요.</p>
       <form
         className="grid gap-1.5 sm:grid-cols-[1fr_1fr]"
@@ -812,7 +656,7 @@ function Songs(p: Props & { songs: BoardRow[]; reload: () => void; need: () => b
 function Feedback(p: Props & { need: () => boolean }) {
   const [text, setText] = useState("");
   return (
-    <Win no={8} title="게으른즈에 바라는 점" badge="호스트만 읽어요" tone="#6F685D" defaultOpen={false}>
+    <Win no={6} title="게으른즈에 바라는 점" badge="호스트만 읽어요" tone="#6F685D" defaultOpen={false}>
       <form
         onSubmit={async (e) => {
           e.preventDefault();

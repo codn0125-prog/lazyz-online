@@ -42,7 +42,7 @@ export function WorldHud(props: Props) {
       )}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2.5">
         <span className="hidden rounded-[6px] bg-ink/75 px-2.5 py-1 font-mono text-[10.5px] text-paper/90 sm:inline">
-          {props.desktopHint ?? "방향키·WASD 이동 / E 앉기·일어나기 / 클릭해서 이동"}
+          {props.desktopHint ?? "방향키·WASD 이동 / Space 점프 / E 앉기·일어나기 / 클릭해서 이동"}
         </span>
         <span className="rounded-[6px] bg-ink/75 px-2.5 py-1 font-mono text-[10.5px] text-paper/90 sm:hidden">
           {props.mobileHint ?? "탭해서 이동 / 책상 탭하면 착석"}

@@ -896,10 +896,92 @@ function Plant({ x, z, th }: { x: number; z: number; th: Theme3D }) {
 
 /* --- 아바타 (로우폴리 쥐) ---------------------------------------------------------- */
 
-function MouseBody({ color, hat }: { color: number; hat?: string }) {
+type Pose = "idle" | "desk" | "wave" | "up";
+/** 걷는 중인지, 앉았는지 (프레임마다 갱신, 팔·다리가 읽어요) */
+type Motion = MutableRefObject<{ moving: boolean; seated: boolean }>;
+
+function poseOf(emote: string | undefined, seatIndex: number): Pose {
+  if (emote === "👋" || emote === "☕") return "wave";
+  if (emote === "🙆") return "up";
+  if (seatIndex >= 0 && seatIndex < 100) return "desk";
+  return "idle";
+}
+
+/** 팔 하나: 어깨에서 매달린 짧은 팔 + 동그란 손 */
+function Arm({ side, pose, color, paw, motion }: { side: -1 | 1; pose: Pose; color: string; paw: string; motion?: Motion }) {
+  const ref = useRef<THREE.Group>(null);
+  // 기본 각도 (z: 옆으로 벌리기, x: 앞으로 뻗기)
+  const base =
+    pose === "desk"
+      ? { z: side * 0.2, x: -1.15 }
+      : pose === "up"
+        ? { z: side * 2.75, x: 0 }
+        : pose === "wave" && side === 1
+          ? { z: 2.5, x: -0.2 }
+          : { z: side * 0.38, x: 0 };
+  useFrame(({ clock }) => {
+    const g = ref.current;
+    if (!g) return;
+    const t = clock.elapsedTime;
+    let z = base.z;
+    let x = base.x;
+    if (pose === "wave" && side === 1) z += Math.sin(t * 10) * 0.35; // 손 흔들기
+    if (pose === "desk") x += Math.sin(t * 9 + side) * 0.06; // 타닥타닥
+    if (pose === "up") z += Math.sin(t * 2.5) * 0.12 * side;
+    // 걸을 때: 다리와 엇갈려 앞뒤로 흔들기
+    if (pose === "idle" && motion?.current.moving) {
+      x = Math.sin(t * 12 + (side === 1 ? 0 : Math.PI)) * 0.75;
+      z = side * 0.22;
+    }
+    g.rotation.z += (z - g.rotation.z) * 0.25;
+    g.rotation.x += (x - g.rotation.x) * 0.25;
+  });
+  return (
+    <group ref={ref} position={[side * 0.25, 0.5, 0.03]}>
+      <mesh position={[0, -0.12, 0]} castShadow>
+        <capsuleGeometry args={[0.055, 0.14, 4, 8]} />
+        <meshStandardMaterial color={color} flatShading />
+      </mesh>
+      <mesh position={[0, -0.23, 0]}>
+        <sphereGeometry args={[0.062, 10, 8]} />
+        <meshStandardMaterial color={paw} />
+      </mesh>
+    </group>
+  );
+}
+
+/** 다리: 엉덩이에서 매달린 짧은 다리 + 발. 걸을 땐 번갈아 앞뒤로, 앉으면 앞으로 */
+function Leg({ side, color, paw, motion }: { side: -1 | 1; color: string; paw: string; motion?: Motion }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    const g = ref.current;
+    if (!g) return;
+    const m = motion?.current;
+    const target = m?.seated ? -1.35 : m?.moving ? Math.sin(clock.elapsedTime * 12 + (side === 1 ? Math.PI : 0)) * 0.65 : 0;
+    g.rotation.x += (target - g.rotation.x) * 0.3;
+  });
+  return (
+    <group ref={ref} position={[side * 0.12, 0.15, 0.02]}>
+      <mesh position={[0, -0.06, 0]}>
+        <capsuleGeometry args={[0.055, 0.06, 4, 8]} />
+        <meshStandardMaterial color={color} flatShading />
+      </mesh>
+      <mesh position={[0, -0.12, 0.05]} scale={[0.075, 0.04, 0.11]}>
+        <sphereGeometry args={[1, 8, 6]} />
+        <meshStandardMaterial color={paw} />
+      </mesh>
+    </group>
+  );
+}
+
+function MouseBody({ color, hat, pose = "idle", motion }: { color: number; hat?: string; pose?: Pose; motion?: Motion }) {
   const c = AVATAR_COLORS[((color % AVATAR_COLORS.length) + AVATAR_COLORS.length) % AVATAR_COLORS.length];
   return (
     <group>
+      <Arm side={-1} pose={pose} color={c.body} paw={c.ear} motion={motion} />
+      <Arm side={1} pose={pose} color={c.body} paw={c.ear} motion={motion} />
+      <Leg side={-1} color={c.body} paw={c.ear} motion={motion} />
+      <Leg side={1} color={c.body} paw={c.ear} motion={motion} />
       {/* 몸 */}
       <mesh position={[0, 0.36, 0]} scale={[0.3, 0.34, 0.28]} castShadow>
         <sphereGeometry args={[1, 14, 12]} />
@@ -959,13 +1041,6 @@ function MouseBody({ color, hat }: { color: number; hat?: string }) {
         <meshStandardMaterial color={c.ear} />
       </mesh>
       {hat && hat !== "none" && <Hat kind={hat} />}
-      {/* 발 */}
-      {[-1, 1].map((s) => (
-        <mesh key={`f${s}`} position={[s * 0.12, 0.04, 0.08]} scale={[0.08, 0.04, 0.11]}>
-          <sphereGeometry args={[1, 8, 6]} />
-          <meshStandardMaterial color={c.ear} />
-        </mesh>
-      ))}
     </group>
   );
 }
@@ -1024,7 +1099,8 @@ function useMouseAnim() {
     dir: Dir,
     moving: boolean,
     seated: boolean,
-    emote?: string
+    emote?: string,
+    jumpAt = 0
   ) => {
     yaw.current = lerpAngle(yaw.current, DIR_YAW[dir], Math.min(1, dt * 12));
     g.rotation.y = yaw.current;
@@ -1034,6 +1110,9 @@ function useMouseAnim() {
     if (emote === "👋") bob += Math.abs(Math.sin(t * 9)) * 0.16; // 콩콩 뛰며 인사
     if (emote === "🙇") pitch = Math.max(0, Math.sin(t * 3)) * 0.55; // 꾸벅
     if (emote === "🙆") stretch = 1 + Math.max(0, Math.sin(t * 2.5)) * 0.18; // 기지개
+    // 점프: 0.55초 동안 포물선
+    const jt = (Date.now() - jumpAt) / 550;
+    if (jt >= 0 && jt < 1) bob += Math.sin(Math.PI * jt) * 0.75;
     g.position.set(x, (seated ? 0.3 : 0) + bob, z);
     g.rotation.z = moving ? Math.sin(t * 12) * 0.08 : emote === "👋" ? Math.sin(t * 9) * 0.12 : 0;
     g.rotation.x = pitch;
@@ -1043,6 +1122,7 @@ function useMouseAnim() {
 
 function MyMouse({ ctl, groupRef }: { ctl: Ctl; groupRef: (g: THREE.Group | null) => void }) {
   const g = useRef<THREE.Group | null>(null);
+  const motion = useRef({ moving: false, seated: false });
   const anim = useMouseAnim();
   const me = ctl.propsRef.current.me!;
   useFrame((s, d) => {
@@ -1050,7 +1130,9 @@ function MyMouse({ ctl, groupRef }: { ctl: Ctl; groupRef: (g: THREE.Group | null
     const p = ctl.pos.current;
     const sIdx = ctl.propsRef.current.seatIndex;
     const zOff = sIdx >= 0 && sIdx < 100 ? 0 : sIdx >= 100 ? -0.1 : -0.2;
-    anim(g.current, s.clock.elapsedTime, Math.min(0.05, d), toX(p.x), toZ(p.y) + zOff, p.dir, p.moving, sIdx >= 0, ctl.propsRef.current.me?.emote);
+    motion.current.moving = p.moving;
+    motion.current.seated = sIdx >= 0;
+    anim(g.current, s.clock.elapsedTime, Math.min(0.05, d), toX(p.x), toZ(p.y) + zOff, p.dir, p.moving, sIdx >= 0, ctl.propsRef.current.me?.emote, ctl.jumpAt.current);
   });
   return (
     <group
@@ -1059,7 +1141,7 @@ function MyMouse({ ctl, groupRef }: { ctl: Ctl; groupRef: (g: THREE.Group | null
         groupRef(el);
       }}
     >
-      <MouseBody color={me.color} hat={me.hat} />
+      <MouseBody color={me.color} hat={me.hat} pose={poseOf(me.emote, ctl.propsRef.current.seatIndex)} motion={motion} />
       <Shadow />
     </group>
   );
@@ -1090,6 +1172,7 @@ function RemoteMouse({
   onPick: () => void;
 } & Hover) {
   const g = useRef<THREE.Group | null>(null);
+  const motion = useRef({ moving: false, seated: false });
   const anim = useMouseAnim();
   const r = remotesRef.current.get(id);
   useFrame((s, d) => {
@@ -1097,8 +1180,10 @@ function RemoteMouse({
     if (!g.current || !cur) return;
     const moving = cur.moving || Math.hypot(cur.tx - cur.x, cur.ty - cur.y) > 1;
     const zOff = cur.seatIndex >= 0 && cur.seatIndex < 100 ? 0 : cur.seatIndex >= 100 ? -0.1 : -0.2;
+    motion.current.moving = moving;
+    motion.current.seated = cur.seatIndex >= 0;
     const emo = cur.emoteUntil && cur.emoteUntil > Date.now() ? cur.emote : undefined;
-    anim(g.current, s.clock.elapsedTime, Math.min(0.05, d), toX(cur.x), toZ(cur.y) + zOff, cur.dir, moving, cur.seatIndex >= 0, emo);
+    anim(g.current, s.clock.elapsedTime, Math.min(0.05, d), toX(cur.x), toZ(cur.y) + zOff, cur.dir, moving, cur.seatIndex >= 0, emo, cur.jumpAt ?? 0);
   });
   if (!r) return null;
   return (
@@ -1120,7 +1205,7 @@ function RemoteMouse({
         onPick();
       }}
     >
-      <MouseBody color={r.color} hat={r.hat} />
+      <MouseBody color={r.color} hat={r.hat} pose={poseOf(r.emoteUntil && r.emoteUntil > Date.now() ? r.emote : undefined, r.seatIndex)} motion={motion} />
       <Shadow />
     </group>
   );

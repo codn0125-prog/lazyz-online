@@ -113,6 +113,7 @@ export const EMOTE: Record<SocialEvent["kind"], string> = {
   coffee: "☕",
   poke: "🔔",
   note: "✉️",
+  jump: "",
 };
 
 const NPC_NOTE_REPLIES = [
@@ -140,6 +141,10 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean, onSocia
   const receive = useCallback((ev: SocialEvent) => {
     if (ev.from === clientIdRef.current) return;
     const r = remotesRef.current.get(ev.from);
+    if (ev.kind === "jump") {
+      if (r) r.jumpAt = Date.now();
+      return; // 점프는 알림 없이 보이기만
+    }
     if (r && ev.kind !== "note") {
       r.emote = EMOTE[ev.kind] ?? "👋";
       r.emoteUntil = Date.now() + 3200;
@@ -353,6 +358,13 @@ export function usePresence(mine: AvatarState | null, demoNpcs: boolean, onSocia
     (kind: SocialEvent["kind"], to: string | null, text?: string) => {
       const me = mineRef.current;
       if (!clientId || !me) return;
+      if (kind === "jump") {
+        const ev: SocialEvent = { id: Math.random().toString(36).slice(2, 10), kind, from: clientId, fromName: me.userName, to: null, at: Date.now() };
+        const channel = channelRef.current;
+        if (channel) void channel.send({ type: "broadcast", event: "social", payload: ev });
+        else bcRef.current?.postMessage({ type: "social", ev });
+        return;
+      }
       const ev: SocialEvent = {
         id: Math.random().toString(36).slice(2, 10),
         kind,
