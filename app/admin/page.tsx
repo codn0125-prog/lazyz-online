@@ -24,6 +24,7 @@ import {
 import { CHECKIN_LABEL, DEPOSIT, type LazyCheckin, type LazyRoom } from "@/lib/types";
 import { cn, won } from "@/lib/utils";
 import { adminRemove, fetchFeedback, type BoardRow } from "@/lib/board";
+import { adminResetMember } from "@/lib/data";
 
 const cellView: Record<SettleCell, { label: string; cls: string }> = {
   present: { label: "✓", cls: "bg-mint-soft text-mint-deep" },
@@ -407,6 +408,7 @@ function HostDashboard({ pin, onLogout }: { pin: string; onLogout: () => void })
           </div>
         )}
       </section>
+      <MemberReset pin={pin} />
       <FeedbackList pin={pin} roomId={roomId || null} />
     </main>
   );
@@ -474,6 +476,34 @@ function FeedbackList({ pin, roomId }: { pin: string; roomId: string | null }) {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** 닉네임 비밀번호 초기화 */
+function MemberReset({ pin }: { pin: string }) {
+  const toast = useToast();
+  const [name, setName] = useState("");
+  return (
+    <section className="card mt-4 p-4 sm:p-5">
+      <h2 className="section-title">닉네임 비밀번호 초기화</h2>
+      <p className="mt-1 text-[12.5px] font-semibold text-sub">
+        멤버가 비밀번호를 잊었을 때 초기화하면, 다음 출석 때 새 번호를 정할 수 있어요. 출석 기록은 그대로예요.
+      </p>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          if (!window.confirm(`${name.trim()}님의 닉네임 비밀번호를 초기화할까요?`)) return;
+          const ok = await adminResetMember(pin, name);
+          toast(ok ? `${name.trim()}님 비밀번호를 초기화했어요` : "그 닉네임은 비밀번호가 없어요", ok ? "ok" : "info");
+          setName("");
+        }}
+      >
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={20} placeholder="닉네임" className="field h-10 flex-1 py-2 text-[14px]" />
+        <button className="btn btn-primary h-10 px-4 text-[13px]">초기화</button>
+      </form>
     </section>
   );
 }

@@ -34,6 +34,9 @@ import {
   isSupabaseConfigured,
   loadMe,
   loadPrefs,
+  loadMemberPin,
+  memberExists,
+  saveMemberPin,
   DEFAULT_PREFS,
   saveMe,
   savePrefs,
@@ -132,6 +135,8 @@ export default function RoomPage() {
   const [roomNote, setRoomNote] = useState<RoomNote | null>(null);
   const [inviter, setInviter] = useState<string | null>(null);
   const [cup, setCup] = useState<{ from: string; until: number } | null>(null);
+  const [pin, setPin] = useState("");
+  const [nameTaken, setNameTaken] = useState<boolean | null>(null);
   const [boardKey, setBoardKey] = useState(0);
   const [guideOpen, setGuideOpen] = useState(false);
   const [notifyOn, setNotifyOn] = useState(false);
@@ -280,6 +285,17 @@ export default function RoomPage() {
     if (kind === "wave" && !to) toast("방 전체에 손을 흔들었어요 👋", "info");
     if (kind === "bow" && !to) toast("모두에게 꾸벅 인사했어요 🙇", "info");
   }
+
+  /* 닉네임 비밀번호: 이 기기에 기억해 둔 번호 불러오기 + 이미 있는 닉네임인지 */
+  useEffect(() => {
+    const n = profile.userName.trim();
+    setPin((p) => loadMemberPin(n) || (n ? p : ""));
+    if (!n) return setNameTaken(null);
+    const id = window.setTimeout(() => {
+      void memberExists(n).then(setNameTaken);
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [profile.userName]);
 
   /* 새로고침해도 30분 안이면 앉아 있던 자리로 */
   const restored = useRef(false);
@@ -456,12 +472,14 @@ export default function RoomPage() {
   async function handleCheckin() {
     if (!room || !now || busy) return;
     setBusy(true);
-    const res = await createCheckin(room, profile.userName, profile.todoText, now);
+    const res = await createCheckin(room, profile.userName, profile.todoText, now, pin);
     setBusy(false);
     if (!res.ok) {
       toast(res.message, "warn");
       return;
     }
+    saveMemberPin(profile.userName, pin);
+    setNameTaken(true);
     setCheckin(res.checkin);
     setEntered(true);
     refresh();
@@ -482,10 +500,14 @@ export default function RoomPage() {
       toast("2교시가 끝난 뒤(12:25~) 완주 체크할 수 있어요", "info");
       return;
     }
+    let p = pin || loadMemberPin(checkin.user_name);
+    if (!p) p = (window.prompt("닉네임 비밀번호(숫자 4자리)를 적어 주세요") ?? "").trim();
+    if (!p) return;
     setBusy(true);
-    const res = await completeCheckin(checkin);
+    const res = await completeCheckin(checkin, p);
     setBusy(false);
     if (!res.ok) return toast(res.message, "warn");
+    saveMemberPin(checkin.user_name, p);
     setCheckin(res.checkin);
     refresh();
     toast("오늘 2시간 완주! 🎉 인증샷을 저장해 보세요");
@@ -724,6 +746,27 @@ export default function RoomPage() {
                     />
                   ))}
                 </div>
+                <label className="label mt-3 flex items-baseline justify-between" htmlFor="mpin">
+                  <span>닉네임 비밀번호 (숫자 4자리)</span>
+                  {nameTaken !== null && profile.userName.trim() && (
+                    <span className="font-mono text-[10.5px] font-semibold text-sub">
+                      {nameTaken ? "이미 있는 닉네임 · 내 번호를 적어요" : "처음 쓰는 닉네임 · 지금 정해요"}
+                    </span>
+                  )}
+                </label>
+                <input
+                  id="mpin"
+                  className="field mt-1 font-mono tracking-[0.4em]"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={4}
+                  placeholder="••••"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+                />
+                <p className="mt-1 text-[10.5px] font-semibold text-sub">
+                  남이 내 닉네임으로 대신 출석하지 못하게 막아요. 이 기기에는 기억해 둬요. 잊어버리면 호스트에게 초기화를 부탁하세요.
+                </p>
                 <label className="label mt-3 block" htmlFor="todo">
                   오늘 할 일 1줄
                 </label>

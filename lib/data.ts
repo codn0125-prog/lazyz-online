@@ -248,19 +248,71 @@ export type CheckinResult =
   | { ok: true; checkin: LazyCheckin; already: boolean }
   | { ok: false; message: string };
 
+/* --- 닉네임 비밀번호 (숫자 4자리) --------------------------------------------------- */
+
+const PIN_LS = "lazyz-online-member-pin";
+const DEMO_MEMBERS_LS = "lazyz-online-demo-members";
+
+/** 이 기기에 기억해 둔 내 닉네임 비밀번호 */
+export function loadMemberPin(name: string): string {
+  const saved = readLs<{ name: string; pin: string } | null>(PIN_LS, null);
+  return saved && saved.name === name.trim() ? saved.pin : "";
+}
+export function saveMemberPin(name: string, pin: string) {
+  writeLs(PIN_LS, { name: name.trim(), pin });
+}
+
+/** 이 닉네임에 이미 비밀번호가 있는지 */
+export async function memberExists(name: string): Promise<boolean> {
+  const n = name.trim();
+  if (!n) return false;
+  const sb = getSupabase();
+  if (!sb) return n in readLs<Record<string, string>>(DEMO_MEMBERS_LS, {});
+  const { data } = await sb.rpc("lazy_member_exists", { p_name: n });
+  return !!data;
+}
+
+/** 호스트: 닉네임 비밀번호 초기화 */
+export async function adminResetMember(pin: string, name: string): Promise<boolean> {
+  const sb = getSupabase();
+  if (!sb) {
+    const m = readLs<Record<string, string>>(DEMO_MEMBERS_LS, {});
+    const had = name.trim() in m;
+    delete m[name.trim()];
+    writeLs(DEMO_MEMBERS_LS, m);
+    return had;
+  }
+  const { data, error } = await sb.rpc("lazy_admin_reset_member", { p_pin: pin, p_name: name.trim() });
+  return !error && !!data;
+}
+
+function demoPinOk(name: string, pin: string) {
+  const m = readLs<Record<string, string>>(DEMO_MEMBERS_LS, {});
+  if (!(name in m)) {
+    writeLs(DEMO_MEMBERS_LS, { ...m, [name]: pin });
+    return true;
+  }
+  return m[name] === pin;
+}
+
+const WRONG_PIN = "닉네임 비밀번호가 달라요. 처음 쓰는 닉네임이라면 이미 다른 사람이 쓰고 있는 이름이에요";
+
 export async function createCheckin(
   room: LazyRoom,
   userName: string,
   todoText: string,
-  now: Date
+  now: Date,
+  pin: string
 ): Promise<CheckinResult> {
   const name = userName.trim();
   const todo = todoText.trim().slice(0, 80);
   if (!name) return { ok: false, message: "닉네임을 입력해 주세요" };
   if (!todo) return { ok: false, message: "오늘 할 일 1줄을 적어 주세요" };
+  if (!/^[0-9]{4}$/.test(pin)) return { ok: false, message: "닉네임 비밀번호(숫자 4자리)를 적어 주세요" };
 
   const sb = getSupabase();
   if (!sb) {
+    if (!demoPinOk(name, pin)) return { ok: false, message: WRONG_PIN };
     const clock = kst(now);
     const list = readLs<LazyCheckin[]>(LS.checkins, []);
     const exist = list.find((c) => c.room_id === room.id && c.user_name === name && c.date === clock.date);
@@ -281,25 +333,20 @@ export async function createCheckin(
     return { ok: true, checkin, already: false };
   }
 
-  // status / penalty / checked_at / date 는 DB 트리거가 서버 now() 로 결정
-  const { data, error } = await sb
-    .from("lazy_checkins")
-    .insert({ room_id: room.id, user_name: name, todo_text: todo })
-    .select("*")
-    .single();
-  if (error) {
-    if (error.code === "23505") {
-      const exist = await fetchMyCheckin(room, name, kst().date);
-      if (exist) return { ok: true, checkin: exist, already: true };
-    }
-    return { ok: false, message: `출석 저장 실패: ${error.message}` };
-  }
-  return { ok: true, checkin: data as LazyCheckin, already: false };
+  // 비밀번호 확인 + 판정(서버 시간)은 DB 함수가 해요
+  const started = Date.now();
+  const { data, error } = await sb.rpc("lazy_checkin", { p_room: room.id, p_name: name, p_pin: pin, p_todo: todo });
+  if (error) return { ok: false, message: error.message.includes("잠겼") ? error.message : `출석 저장 실패: ${error.message}` };
+  const row = data as LazyCheckin | null;
+  if (!row || !row.id) return { ok: false, message: WRONG_PIN };
+  const already = new Date(row.checked_at).getTime() < started - 15000;
+  return { ok: true, checkin: row, already };
 }
 
-export async function completeCheckin(checkin: LazyCheckin): Promise<CheckinResult> {
+export async function completeCheckin(checkin: LazyCheckin, pin: string): Promise<CheckinResult> {
   const sb = getSupabase();
   if (!sb) {
+    if (!demoPinOk(checkin.user_name, pin)) return { ok: false, message: WRONG_PIN };
     const list = readLs<LazyCheckin[]>(LS.checkins, []);
     writeLs(
       LS.checkins,
@@ -307,14 +354,11 @@ export async function completeCheckin(checkin: LazyCheckin): Promise<CheckinResu
     );
     return { ok: true, checkin: { ...checkin, is_completed: true }, already: false };
   }
-  const { data, error } = await sb
-    .from("lazy_checkins")
-    .update({ is_completed: true })
-    .eq("id", checkin.id)
-    .select("*")
-    .single();
+  const { data, error } = await sb.rpc("lazy_checkin_update", { p_id: checkin.id, p_pin: pin, p_todo: null, p_complete: true });
   if (error) return { ok: false, message: error.message };
-  return { ok: true, checkin: data as LazyCheckin, already: false };
+  const row = data as LazyCheckin | null;
+  if (!row || !row.id) return { ok: false, message: WRONG_PIN };
+  return { ok: true, checkin: row, already: false };
 }
 
 export async function fetchCheckins(roomId: string | null, dates: string[]): Promise<LazyCheckin[]> {
