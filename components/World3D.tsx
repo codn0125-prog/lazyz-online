@@ -93,7 +93,10 @@ export default function World3D(props: WorldProps) {
       const w = wrapRef.current?.clientWidth ?? window.innerWidth;
       const m = w < 640;
       setMobile(m);
-      setH(Math.round(m ? Math.max(420, window.innerHeight * 0.66) : Math.min(680, Math.max(460, w * 0.62))));
+      // 맵 위쪽부터 화면 아래까지 꽉 채워 "들어간" 느낌으로 (기능 바까지 한 화면에)
+      const top = (wrapRef.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
+      const room = window.innerHeight - Math.min(top, window.innerHeight * 0.45) - 10;
+      setH(Math.round(m ? Math.max(420, room) : Math.min(940, Math.max(520, room))));
     };
     fit();
     window.addEventListener("resize", fit);
@@ -109,12 +112,18 @@ export default function World3D(props: WorldProps) {
         "w-full overflow-hidden",
         immersive ? "fixed inset-0 z-[70]" : "relative rounded-[10px] border-[1.5px] border-ink shadow-lift"
       )}
-      style={{ height: immersive ? "100dvh" : h, background: THEMES_3D[props.theme].bg }}
+      style={
+        {
+          height: immersive ? "100dvh" : h,
+          background: THEMES_3D[props.theme].bg,
+          "--hud-b": props.overlay ? "64px" : "0px",
+        } as React.CSSProperties
+      }
     >
       <Canvas
         shadows={!mobile && !props.powerSave}
         dpr={props.powerSave ? [0.75, 1] : [1, mobile ? 1.5 : 1.75]}
-        camera={{ fov: 42, near: 0.1, far: 120, position: [0, 18, 22] }}
+        camera={{ fov: 50, near: 0.1, far: 120, position: [0, 18, 22] }}
         gl={{ antialias: !mobile && !props.powerSave, powerPreference: props.powerSave ? "low-power" : "high-performance" }}
         frameloop={props.paused ? "never" : "always"}
         onCreated={() => setTimeout(() => setReady(true), 250)}
@@ -181,6 +190,8 @@ export default function World3D(props: WorldProps) {
         onFocusMode={props.onFocusMode}
       />
 
+      {props.overlay}
+
       {!ready && <Loading3D />}
     </div>
   );
@@ -221,6 +232,7 @@ function Scene({
   const th = THEMES_3D[P.theme];
   const { camera, gl } = useThree();
   const camTarget = useRef(new THREE.Vector3(0, 0, 0));
+  const camYaw = useRef(0.3);
   const [remoteKey, setRemoteKey] = useState("");
   const goalRef = useRef<THREE.Mesh>(null);
   const groups = useRef(new Map<string, THREE.Group>());
@@ -244,18 +256,27 @@ function Scene({
     }
     if (key !== remoteKey) setRemoteKey(key);
 
-    // 카메라: 내 아바타 뒤쪽 위에서 비스듬히
+    // 카메라: 내 쥐 뒤쪽 비스듬히 위에서 가까이 (책상 건너편 자리면 뒤로 돌아가요)
     const p = ctl.pos.current;
     const hasMe = !!props.me;
     const fx = hasMe ? toX(p.x) : 0;
     const fz = hasMe ? toZ(p.y) : 2;
     camTarget.current.lerp(new THREE.Vector3(fx, 0, fz), Math.min(1, dt * 4));
+    const sIdx = props.seatIndex;
+    const facesDown = hasMe && sIdx >= 0 && sIdx < 100 && DESKS[sIdx]?.face === "down";
+    const targetYaw = (facesDown ? Math.PI : 0) + (hasMe ? 0.42 : 0.3);
+    camYaw.current = lerpAngle(camYaw.current, targetYaw, Math.min(1, dt * 2.5));
+    ctl.viewYaw.current = camYaw.current;
     const aspect = state.size.width / state.size.height;
-    const base = hasMe ? (aspect < 1 ? 12.5 : 9.5) : aspect < 1 ? 34 : 24;
+    const base = hasMe ? (aspect < 1 ? 8.6 : 6.6) : aspect < 1 ? 34 : 24;
     const d = base * zoom.current;
-    const want = new THREE.Vector3(camTarget.current.x, d * (hasMe ? 0.5 : 0.62), camTarget.current.z + d * (hasMe ? 0.95 : 0.86));
+    const yaw = camYaw.current;
+    const back = d * (hasMe ? 0.8 : 0.86);
+    const up = d * (hasMe ? 0.62 : 0.62);
+    const want = new THREE.Vector3(camTarget.current.x + Math.sin(yaw) * back, up, camTarget.current.z + Math.cos(yaw) * back);
     camera.position.lerp(want, Math.min(1, dt * 3.5));
-    camera.lookAt(camTarget.current.x, hasMe ? 1.1 : 0.7, camTarget.current.z - (hasMe ? 3 : 1));
+    const ahead = hasMe ? 1.6 : 1;
+    camera.lookAt(camTarget.current.x - Math.sin(yaw) * ahead, hasMe ? 0.85 : 0.7, camTarget.current.z - Math.cos(yaw) * ahead);
 
     // 이동 목표 표시
     const g = goalRef.current;

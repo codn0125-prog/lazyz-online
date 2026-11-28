@@ -215,7 +215,11 @@ export function WorldCanvas(props: WorldProps) {
   const seated = props.seatIndex >= 0;
 
   return (
-    <div ref={wrapRef} className="relative w-full overflow-hidden rounded-[10px] border border-black/10 shadow-lift">
+    <div
+      ref={wrapRef}
+      className="relative w-full overflow-hidden rounded-[10px] border-[1.5px] border-ink shadow-lift"
+      style={{ "--hud-b": props.overlay ? "64px" : "0px", paddingBottom: props.overlay ? 64 : 0 } as React.CSSProperties}
+    >
       <canvas
         ref={canvasRef}
         onClick={onClick}
@@ -238,6 +242,7 @@ export function WorldCanvas(props: WorldProps) {
         topInfo={props.topInfo}
         onFocusMode={props.onFocusMode}
       />
+      {props.overlay}
     </div>
   );
 }

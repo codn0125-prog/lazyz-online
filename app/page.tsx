@@ -140,6 +140,8 @@ export default function RoomPage() {
   const [cup, setCup] = useState<{ from: string; until: number } | null>(null);
   const [pin, setPin] = useState("");
   const [focusOpen, setFocusOpen] = useState(false);
+  /** 맵 안 "출석" 탭 열기 요청 (휴대폰) */
+  const [checkinReq, setCheckinReq] = useState(0);
   const [photoSeat, setPhotoSeat] = useState<string | null>(null);
   /* 넓은 화면(1024px~)이면 출석 카드는 오른쪽, 좁으면 맵 위 */
   const [wide, setWide] = useState(true);
@@ -500,6 +502,13 @@ export default function RoomPage() {
       );
   }
 
+  /** 닉네임이 필요할 때: 넓은 화면은 오른쪽 출석 카드로, 좁은 화면은 맵 안 출석 탭을 열어요 */
+  function askName() {
+    toast("출석 카드에 닉네임을 적고 입장해 주세요", "info");
+    if (wide) nameRef.current?.focus();
+    else setCheckinReq((n) => n + 1);
+  }
+
   /** 출석 시간대(시작 30분 전 ~ 불참 마감)에 책상에 앉으면 자동 출석. 처리했으면 true */
   function autoCheckinOnSit() {
     if (checkin || busy || !room || !clock) return false;
@@ -508,12 +517,14 @@ export default function RoomPage() {
     if (!dates.includes(today) || nowMin < st - 30 || nowMin > st + 60) return false;
     if (!profile.todoText.trim()) {
       toast("앉았어요! 출석 카드에 오늘 할 일 1줄만 적으면 출석돼요", "info");
-      document.getElementById("todo")?.focus();
+      if (!wide) setCheckinReq((n) => n + 1);
+      else document.getElementById("todo")?.focus();
       return true;
     }
     if (!/^[0-9]{4}$/.test(pin)) {
       toast("앉았어요! 닉네임 비밀번호 4자리만 적으면 출석돼요", "info");
-      document.getElementById("mpin")?.focus();
+      if (!wide) setCheckinReq((n) => n + 1);
+      else document.getElementById("mpin")?.focus();
       return true;
     }
     void handleCheckin();
@@ -740,9 +751,8 @@ export default function RoomPage() {
         </div>
       </div>
 
-      <main className="mx-auto grid max-w-[1320px] gap-4 px-3 pb-10 pt-4 sm:px-4 lg:grid-cols-[1fr_340px]">
-        {/* ---- 맵 ---- */}
-        <section className="min-w-0">
+      {/* ---- 3D 작업실: 화면을 가득 채워 맨 위에 ---- */}
+      <div className="mx-auto max-w-[1320px] px-3 pt-3 sm:px-4">
           <WorldView
             mode={prefs.view}
             onFail={() => {
@@ -765,8 +775,7 @@ export default function RoomPage() {
             onOpenBoard={() => setBoardOpen(true)}
             onOpenHost={() => setHostOpen(true)}
             onNeedName={() => {
-              toast("출석 카드에 닉네임을 적고 입장해 주세요", "info");
-              nameRef.current?.focus();
+              askName();
             }}
             onInfo={(m) => toast(m, "info")}
             onPickAvatar={(id) => setPickId(id)}
@@ -780,41 +789,66 @@ export default function RoomPage() {
             powerSave={prefs.powerSave}
             wishes={wishes}
             lamp={lamp}
+            overlay={
+              <RoomTabs
+                inMap
+                checkedIn={!!checkin}
+                checkinPanel={
+                  <>
+                    {checkinCard}
+                    {mineState && today && (
+                      <MyDay
+                        me={mineState.userName}
+                        roomId={room?.id ?? null}
+                        today={today}
+                        dates={dates}
+                        checkinTodo={checkin?.todo_text ?? null}
+                        myRow={settle?.rows.find((r) => r.name === mineState.userName) ?? myRow ?? null}
+                        toast={toast}
+                        onSaved={() => setBoardKey((k) => k + 1)}
+                      />
+                    )}
+                  </>
+                }
+                me={meAvatar ? { userName: meAvatar.userName, color: profile.color } : null}
+                roomTitle={room?.title ?? "게으른즈 온라인"}
+                roomId={room?.id ?? null}
+                today={today}
+                life={life}
+                setLife={setLife}
+                onColor={(c) => setProfile((p) => ({ ...p, color: c }))}
+                atDesk={seatIndex >= 0 && seatIndex < 100}
+                lamp={lamp}
+                onLamp={(on) => {
+                  setLamp(on);
+                  setSitSince(on ? Date.now() : null);
+                  toast(on ? "💡 스탠드를 켰어요 · 집중 시작!" : "스탠드를 껐어요 · 잠깐 쉬어요", "info");
+                }}
+                people={people}
+                roomMinutes={roomMinutes}
+                onPick={(id) => (id === "me" ? null : setPickId(id))}
+                onSocialAll={(k) => social(k, null)}
+                inbox={inbox}
+                unread={unread}
+                onReadInbox={() => setUnread(0)}
+                roomNote={roomNote}
+                prefs={prefs}
+                onPrefs={changePrefs}
+                phaseEndLabel={phaseNow?.phase.label ?? ""}
+                phaseEndSec={phaseNow && phaseNow.phase.key !== "after" ? phaseNow.remainSec : null}
+                toast={toast}
+                onNeedName={() => {
+                  askName();
+                }}
+                onFocusMode={() => setFocusOpen(true)}
+              />
+            }
           />
-          <RoomTabs
-            me={meAvatar ? { userName: meAvatar.userName, color: profile.color } : null}
-            roomTitle={room?.title ?? "게으른즈 온라인"}
-            roomId={room?.id ?? null}
-            today={today}
-            life={life}
-            setLife={setLife}
-            onColor={(c) => setProfile((p) => ({ ...p, color: c }))}
-            atDesk={seatIndex >= 0 && seatIndex < 100}
-            lamp={lamp}
-            onLamp={(on) => {
-              setLamp(on);
-              setSitSince(on ? Date.now() : null);
-              toast(on ? "💡 스탠드를 켰어요 · 집중 시작!" : "스탠드를 껐어요 · 잠깐 쉬어요", "info");
-            }}
-            people={people}
-            roomMinutes={roomMinutes}
-            onPick={(id) => (id === "me" ? null : setPickId(id))}
-            onSocialAll={(k) => social(k, null)}
-            inbox={inbox}
-            unread={unread}
-            onReadInbox={() => setUnread(0)}
-            roomNote={roomNote}
-            prefs={prefs}
-            onPrefs={changePrefs}
-            phaseEndLabel={phaseNow?.phase.label ?? ""}
-            phaseEndSec={phaseNow && phaseNow.phase.key !== "after" ? phaseNow.remainSec : null}
-            toast={toast}
-            onNeedName={() => {
-              toast("출석 카드에 닉네임을 적고 입장해 주세요", "info");
-              nameRef.current?.focus();
-            }}
-            onFocusMode={() => setFocusOpen(true)}
-          />
+      </div>
+
+      <main className="mx-auto grid max-w-[1320px] gap-4 px-3 pb-10 pt-4 sm:px-4 lg:grid-cols-[1fr_340px]">
+        {/* ---- 맵 ---- */}
+        <section className="min-w-0">
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-sub">
               <span>책상 = 집중</span>
@@ -842,7 +876,6 @@ export default function RoomPage() {
               ))}
             </div>
           </div>
-          {!wide && <div className="mt-4">{checkinCard}</div>}
           <div className="mt-3">
           {phaseNow?.phase.key === "break" && (
             <p className="mb-2 border-l-4 border-ink bg-butter px-3 py-2 text-[12.5px] font-bold text-ink">
@@ -881,8 +914,7 @@ export default function RoomPage() {
             refreshKey={boardKey}
             toast={toast}
             onNeedName={() => {
-              toast("출석 카드에 닉네임을 적고 입장해 주세요", "info");
-              nameRef.current?.focus();
+              askName();
             }}
           />
         </section>

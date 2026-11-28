@@ -30,7 +30,7 @@ export function WorldHud(props: Props) {
         </div>
       )}
       {me && !seated && !near && props.onAutoSit && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-12 flex justify-center px-3">
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--hud-b,0px)+52px)] flex justify-center px-3">
           <button
             type="button"
             onClick={props.onAutoSit}
@@ -40,7 +40,7 @@ export function WorldHud(props: Props) {
           </button>
         </div>
       )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2.5">
+      <div className="pointer-events-none absolute inset-x-0 bottom-[var(--hud-b,0px)] flex items-end justify-between gap-2 p-2.5">
         <span className="hidden rounded-[6px] bg-ink/75 px-2.5 py-1 font-mono text-[10.5px] text-paper/90 sm:inline">
           {props.desktopHint ?? "방향키·WASD 이동 / Space 점프 / E 앉기·일어나기 / 클릭해서 이동"}
         </span>

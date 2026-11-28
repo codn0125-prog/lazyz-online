@@ -34,7 +34,7 @@ export interface PersonRow {
   isMe: boolean;
 }
 
-type Tab = "study" | "deco" | "room" | "me";
+type Tab = "checkin" | "study" | "deco" | "room" | "me";
 
 interface Props {
   me: { userName: string; color: number } | null;
@@ -62,12 +62,23 @@ interface Props {
   toast: (m: string, kind?: "ok" | "info" | "warn") => void;
   onNeedName: () => void;
   onFocusMode?: () => void;
+  /** 출석 탭에 보여 줄 내용 (출석 카드 · 나의 하루) */
+  checkinPanel?: ReactNode;
+  checkedIn?: boolean;
+  /** 바뀌면 출석 탭을 열어요 */
+  checkinReq?: number;
+  /** 3D 맵 안 아래쪽에 겹쳐 띄우기 */
+  inMap?: boolean;
 }
 
 export function RoomTabs(props: Props) {
   const [tab, setTab] = useState<Tab | null>(null);
   const [timer, setTimer] = useState<{ end: number; label: string } | null>(null);
   const [left, setLeft] = useState(0);
+
+  useEffect(() => {
+    if (props.checkinReq) setTab("checkin");
+  }, [props.checkinReq]);
 
   // 개인 타이머
   useEffect(() => {
@@ -87,22 +98,28 @@ export function RoomTabs(props: Props) {
   }, [timer]);
 
   function open(t: Tab) {
-    if (!props.me) return props.onNeedName();
+    if (t !== "checkin" && !props.me) return props.onNeedName();
     setTab(tab === t ? null : t);
     if (t === "me") props.onReadInbox();
   }
 
   const items: { key: Tab | "lamp"; no: string; label: string; dot?: boolean }[] = [
+    ...(props.checkinPanel ? [{ key: "checkin" as const, no: "00", label: props.checkedIn ? "출석 ✓" : "출석", dot: !props.checkedIn }] : []),
     { key: "study", no: "01", label: "공부" },
     { key: "deco", no: "02", label: "꾸미기" },
-    { key: "lamp", no: "03", label: props.lamp ? "스탠드 켜짐" : "스탠드" },
+    { key: "lamp", no: "03", label: "스탠드" },
     { key: "room", no: "04", label: "방" },
     { key: "me", no: "05", label: "나", dot: props.unread > 0 },
   ];
 
   return (
     <>
-      <nav className="mt-3 flex items-stretch overflow-hidden rounded-[10px] border-[1.5px] border-ink bg-paper shadow-card">
+      <nav
+        className={cn(
+          "flex items-stretch overflow-hidden rounded-[10px] border-[1.5px] border-ink bg-paper",
+          props.inMap ? "absolute inset-x-2 bottom-2 z-20 h-[52px] bg-paper/95 backdrop-blur" : "mt-3 shadow-card"
+        )}
+      >
         {items.map((it) => {
           const active = it.key === "lamp" ? props.lamp : tab === it.key;
           return (
@@ -117,7 +134,7 @@ export function RoomTabs(props: Props) {
                 props.onLamp(!props.lamp);
               }}
               className={cn(
-                "relative flex min-w-[58px] flex-1 items-center justify-center gap-1.5 border-r-[1.5px] border-ink px-1 py-2.5 text-[13px] font-bold transition last:border-r-0",
+                "relative flex min-w-0 flex-1 items-center justify-center gap-1.5 border-r-[1.5px] border-ink px-1 py-2.5 text-[12.5px] font-bold transition last:border-r-0 sm:text-[13px]",
                 active ? (it.key === "lamp" ? "bg-butter text-ink" : "bg-ink text-paper") : "hover:bg-[#ECE6D8]"
               )}
             >
@@ -139,7 +156,7 @@ export function RoomTabs(props: Props) {
         )}
       </nav>
 
-      {tab && props.me && (
+      {tab && (props.me || tab === "checkin") && (
         <div className="fixed inset-0 z-[55] flex items-end justify-center bg-black/30 sm:items-center" onClick={() => setTab(null)}>
           <div
             role="dialog"
@@ -149,7 +166,7 @@ export function RoomTabs(props: Props) {
           >
             <div className="mb-3 flex items-center justify-between">
               <div className="flex gap-1">
-                {(["study", "deco", "room", "me"] as Tab[]).map((t) => (
+                {((props.checkinPanel ? ["checkin"] : []).concat(["study", "deco", "room", "me"]) as Tab[]).map((t) => (
                   <button
                     key={t}
                     type="button"
@@ -159,7 +176,7 @@ export function RoomTabs(props: Props) {
                       tab === t ? "bg-ink text-white" : "text-sub hover:bg-black/5"
                     )}
                   >
-                    {{ study: "공부", deco: "꾸미기", room: "방", me: "나" }[t]}
+                    {{ checkin: "출석", study: "공부", deco: "꾸미기", room: "방", me: "나" }[t]}
                   </button>
                 ))}
               </div>
@@ -167,6 +184,7 @@ export function RoomTabs(props: Props) {
                 ✕
               </button>
             </div>
+            {tab === "checkin" && <div className="space-y-4">{props.checkinPanel}</div>}
             {tab === "study" && <StudyPanel {...props} timer={timer} left={left} setTimer={setTimer} />}
             {tab === "deco" && <DecoPanel {...props} />}
             {tab === "room" && <RoomPanel {...props} close={() => setTab(null)} />}

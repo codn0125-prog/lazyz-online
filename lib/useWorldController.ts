@@ -2,7 +2,7 @@
 
 /* 2D·3D 맵이 함께 쓰는 이동/착석 로직. 좌표는 모두 월드 px (1타일 = 16px). */
 
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import type { Dir, RemoteAvatar, StatusBadge, ThemeKey } from "./types";
 import {
   ALL_SEATS,
@@ -64,6 +64,8 @@ export interface WorldProps {
   paused?: boolean;
   /** 스페이스바 점프를 다른 사람에게 알리기 */
   onJump?: () => void;
+  /** 맵 아래쪽 안에 띄울 기능 바 */
+  overlay?: ReactNode;
 }
 
 export const SPEED = 92; // px/s
@@ -85,6 +87,8 @@ export function useWorldController(props: WorldProps) {
   const wasMoving = useRef(false);
   /** 마지막 점프 시각 (ms) */
   const jumpAt = useRef(0);
+  /** 카메라가 돌아간 각도 (라디안). 방향키는 화면 기준으로 움직여요 (2D 는 0) */
+  const viewYaw = useRef(0);
 
   // 자리 prop 이 바뀌면 위치 맞추기
   useEffect(() => {
@@ -240,12 +244,17 @@ export function useWorldController(props: WorldProps) {
         if (P.seatIndex >= 0) standUp();
         path.current = [];
         pendingSeat.current = null;
-        const len = Math.hypot(vx, vy);
-        const nx = p.x + (vx / len) * SPEED * dt;
-        const ny = p.y + (vy / len) * SPEED * dt;
+        // 화면 기준 → 월드 방향 (↑ = 카메라가 보는 쪽)
+        const yaw = viewYaw.current;
+        const f = -vy;
+        const wx = vx * Math.cos(yaw) - f * Math.sin(yaw);
+        const wy = -vx * Math.sin(yaw) - f * Math.cos(yaw);
+        const len = Math.hypot(wx, wy);
+        const nx = p.x + (wx / len) * SPEED * dt;
+        const ny = p.y + (wy / len) * SPEED * dt;
         if (!collides(nx, p.y)) p.x = nx;
         if (!collides(p.x, ny)) p.y = ny;
-        p.dir = Math.abs(vx) > Math.abs(vy) ? (vx < 0 ? "left" : "right") : vy < 0 ? "up" : "down";
+        p.dir = Math.abs(wx) > Math.abs(wy) ? (wx < 0 ? "left" : "right") : wy < 0 ? "up" : "down";
         moving = true;
       } else if (path.current.length) {
         const target = path.current[0];
@@ -330,5 +339,5 @@ export function useWorldController(props: WorldProps) {
   const stepRef = useRef(step);
   stepRef.current = step;
 
-  return { propsRef, pos, path, near, nearRef, actions, stepRef, jumpAt };
+  return { propsRef, pos, path, near, nearRef, actions, stepRef, jumpAt, viewYaw };
 }
