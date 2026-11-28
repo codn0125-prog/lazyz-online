@@ -12,6 +12,7 @@ import { RoomTabs, type PersonRow } from "@/components/RoomTabs";
 import { lowEndDevice, ThreeBoundary, webglAvailable } from "@/components/ThreeBoundary";
 import { Community } from "@/components/Community";
 import { MyDay } from "@/components/MyDay";
+import { FocusMode } from "@/components/FocusMode";
 import { addBoard, NOTICES } from "@/lib/board";
 import { fetchRoomNote, loadLife, planFor, saveLife, SOUVENIR_MIN, EMPTY_LIFE, type Life, type RoomNote } from "@/lib/social";
 import type { SocialEvent } from "@/lib/types";
@@ -136,6 +137,16 @@ export default function RoomPage() {
   const [inviter, setInviter] = useState<string | null>(null);
   const [cup, setCup] = useState<{ from: string; until: number } | null>(null);
   const [pin, setPin] = useState("");
+  const [focusOpen, setFocusOpen] = useState(false);
+  /* 넓은 화면(1024px~)이면 출석 카드는 오른쪽, 좁으면 맵 위 */
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [nameTaken, setNameTaken] = useState<boolean | null>(null);
   const [boardKey, setBoardKey] = useState(0);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -247,7 +258,7 @@ export default function RoomPage() {
       x: 0,
       y: 0,
       dir: "up",
-      activity: life.activity,
+      activity: focusOpen ? "📵 폰 내려놓음" : life.activity,
       lamp,
       sitSince: lamp && sitSince ? sitSince : undefined,
       plan: myPlan.length ? ([myPlan.filter((p) => p.done).length, myPlan.length] as [number, number]) : undefined,
@@ -256,7 +267,7 @@ export default function RoomPage() {
       props: life.props,
       cup: cup && now && cup.until > now.getTime() ? cup.from : undefined,
     };
-  }, [entered, profile.userName, profile.todoText, profile.color, seatIndex, badge, checkin?.todo_text, life.activity, lamp, sitSince, myPlan, myWish, life.hat, life.props, cup, now && cup ? now.getTime() > cup.until : false]);
+  }, [entered, profile.userName, profile.todoText, profile.color, seatIndex, badge, checkin?.todo_text, life.activity, focusOpen, lamp, sitSince, myPlan, myWish, life.hat, life.props, cup, now && cup ? now.getTime() > cup.until : false]);
 
   const onSocial = useCallback(
     (ev: SocialEvent) => {
@@ -530,184 +541,7 @@ export default function RoomPage() {
   const meetUrl = room?.meet_url || "https://meet.google.com/";
   const ranking = [...todayBoard].sort((a, b) => a.checked_at.localeCompare(b.checked_at));
 
-  return (
-    <div className="min-h-screen">
-      <ControlBar
-        roomTitle={room?.title ?? "게으른즈 온라인"}
-        meetUrl={meetUrl}
-        startTime={startTime}
-        clock={clock}
-        phaseNow={phaseNow}
-        simulated={simulated}
-        online={onlineCount}
-        connected={connected}
-        prefs={prefs}
-        onPrefs={changePrefs}
-        demoControls={demoControls}
-        onSim={setSim}
-      />
-
-      {/* 공지 띠 */}
-      <div className="border-b-[1.5px] border-ink bg-butter text-ink">
-        <div className="mx-auto flex max-w-[1320px] items-center gap-2 px-3 py-1 font-mono text-[11.5px] font-semibold sm:px-4">
-          <div className="relative flex-1 overflow-hidden whitespace-nowrap">
-            <div className="inline-block animate-[ticker_38s_linear_infinite] pl-[100%]">{[...NOTICES, room?.title ? `지금 ${room.title} 진행 중` : ""].filter(Boolean).join("   /   ")}</div>
-          </div>
-          <button
-            type="button"
-            className="flex-none border-l-[1.5px] border-ink pl-2 hover:underline"
-            onClick={async () => {
-              if (typeof Notification === "undefined") return toast("이 브라우저는 알림을 지원하지 않아요", "info");
-              const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-              setNotifyOn(p === "granted" ? !notifyOn : false);
-              toast(p === "granted" ? (notifyOn ? "교시 알림을 껐어요" : "교시가 바뀌면 알려 드릴게요 🔔") : "브라우저 알림이 막혀 있어요. 소리·화면 알림만 울려요", "info");
-            }}
-          >
-            {notifyOn ? "교시 알림 켜짐" : "교시 알림 받기"}
-          </button>
-          <button type="button" className="flex-none border-l-[1.5px] border-ink pl-2 hover:underline" onClick={() => setGuideOpen(true)}>
-            처음 왔어요?
-          </button>
-        </div>
-      </div>
-
-      <main className="mx-auto grid max-w-[1320px] gap-4 px-3 pb-10 pt-4 sm:px-4 lg:grid-cols-[1fr_340px]">
-        {/* ---- 맵 ---- */}
-        <section className="min-w-0">
-          {phaseNow?.phase.key === "break" && (
-            <p className="mb-2 border-l-4 border-ink bg-butter px-3 py-2 text-[12.5px] font-bold text-ink">
-              ☕ 휴식 시간이에요 · 무료 Meet 60분 제한 때문에 끊겼다면 위 버튼으로 <b>재입장</b>해 주세요.
-            </p>
-          )}
-          {inviter && (
-            <p className="mb-2 flex items-center gap-2 border-l-4 border-sky bg-paper px-3 py-2 text-[12.5px] font-bold text-ink">
-              {inviter}님이 같이 앉자고 불렀어요 · 지금 {onlineCount}명 같이 있어요
-              <button type="button" className="ml-auto text-sub" onClick={() => setInviter(null)} aria-label="닫기">
-                ✕
-              </button>
-            </p>
-          )}
-          {roomNote && entered && (
-            <p className="mb-2 flex items-center gap-2 border-l-4 border-butter bg-paper px-3 py-2 text-[12.5px] font-semibold text-ink">
-              누군가 남긴 한마디 — “{roomNote.text}”
-              <button type="button" className="ml-auto text-sub" onClick={() => setRoomNote(null)} aria-label="닫기">
-                ✕
-              </button>
-            </p>
-          )}
-          <div className="mb-2 flex items-center justify-end gap-1 text-[11.5px] font-bold">
-            <span className="mr-1 text-sub">맵 보기</span>
-            {(["3d", "2d"] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={prefs.view === v}
-                onClick={() => changePrefs({ ...prefs, view: v })}
-                className={
-                  prefs.view === v
-                    ? "rounded-[6px] border-[1.5px] border-ink bg-ink px-2.5 py-1 text-paper"
-                    : "rounded-[6px] border-[1.5px] border-ink/30 px-2.5 py-1 text-sub hover:border-ink"
-                }
-              >
-                {v === "3d" ? "3D" : "2D · 가벼움"}
-              </button>
-            ))}
-          </div>
-          <WorldView
-            mode={prefs.view}
-            onFail={() => {
-              toast("이 기기에서는 3D 화면이 잘 안 떠서 2D 맵으로 바꿨어요", "info");
-              changePrefs({ ...prefs, view: "2d" });
-            }}
-            theme={prefs.theme}
-            me={meAvatar}
-            seatIndex={seatIndex}
-            onSeatChange={(i) => {
-              setSeatIndex(i);
-              if (i >= 100) toast("라운지 소파에 앉았어요 ☕", "info");
-              else if (i >= 0) toast(`${i + 1}번 책상에 앉았어요 🪑`);
-            }}
-            remotesRef={remotesRef}
-            sendMove={sendMove}
-            onOpenBoard={() => setBoardOpen(true)}
-            onOpenHost={() => setHostOpen(true)}
-            onNeedName={() => {
-              toast("오른쪽에 닉네임을 적고 입장해 주세요", "info");
-              nameRef.current?.focus();
-            }}
-            onInfo={(m) => toast(m, "info")}
-            onPickAvatar={(id) => setPickId(id)}
-            online={onlineCount}
-            topInfo={`${room?.title ?? "작업실"} · 지금 ${onlineCount}명 · ${phaseNow?.phase.label ?? ""}`}
-            tod={prefs.tod}
-            weather={prefs.weather}
-            powerSave={prefs.powerSave}
-            wishes={wishes}
-            lamp={lamp}
-          />
-          <RoomTabs
-            me={meAvatar ? { userName: meAvatar.userName, color: profile.color } : null}
-            roomTitle={room?.title ?? "게으른즈 온라인"}
-            roomId={room?.id ?? null}
-            today={today}
-            life={life}
-            setLife={setLife}
-            onColor={(c) => setProfile((p) => ({ ...p, color: c }))}
-            atDesk={seatIndex >= 0 && seatIndex < 100}
-            lamp={lamp}
-            onLamp={(on) => {
-              setLamp(on);
-              setSitSince(on ? Date.now() : null);
-              toast(on ? "💡 스탠드를 켰어요 · 집중 시작!" : "스탠드를 껐어요 · 잠깐 쉬어요", "info");
-            }}
-            people={people}
-            roomMinutes={roomMinutes}
-            onPick={(id) => (id === "me" ? null : setPickId(id))}
-            onSocialAll={(k) => social(k, null)}
-            inbox={inbox}
-            unread={unread}
-            onReadInbox={() => setUnread(0)}
-            roomNote={roomNote}
-            prefs={prefs}
-            onPrefs={changePrefs}
-            phaseEndLabel={phaseNow?.phase.label ?? ""}
-            phaseEndSec={phaseNow && phaseNow.phase.key !== "after" ? phaseNow.remainSec : null}
-            toast={toast}
-            onNeedName={() => {
-              toast("오른쪽에 닉네임을 적고 입장해 주세요", "info");
-              nameRef.current?.focus();
-            }}
-          />
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 font-mono text-[11px] text-sub">
-            <span>책상 = 집중</span>
-            <span>라운지 = 휴식</span>
-            <span>보드 = 규칙·랭킹</span>
-            <span>단상 = 호스트 공지</span>
-            <span>쥐를 누르면 인사·커피·쪽지</span>
-          </div>
-          {!isSupabaseConfigured && (
-            <p className="mt-3 border-l-4 border-line bg-paper px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#8A7458]">
-              데모 모드 — Supabase 키가 없어 기록은 이 브라우저에만 저장되고, 같은 브라우저의 다른 탭과만 실시간으로
-              보여요. 이웃 6명은 가상 NPC예요. 위의 <b>데모 교시 전환</b> 버튼으로 시간대를 바꿔 테스트할 수 있어요.
-            </p>
-          )}
-          <Community
-            roomId={room?.id ?? null}
-            today={today}
-            dates={dates}
-            me={mineState?.userName ?? null}
-            checkins={todayBoard}
-            refreshKey={boardKey}
-            toast={toast}
-            onNeedName={() => {
-              toast("오른쪽에 닉네임을 적고 입장해 주세요", "info");
-              nameRef.current?.focus();
-            }}
-          />
-        </section>
-
-        {/* ---- 사이드바 ---- */}
-        <aside className="space-y-4">
+  const checkinCard = (
           <section className="card p-4">
             {!checkin ? (
               <>
@@ -720,16 +554,27 @@ export default function RoomPage() {
                 <label className="label mt-3 block" htmlFor="nick">
                   닉네임
                 </label>
-                <input
-                  id="nick"
-                  ref={nameRef}
-                  className="field mt-1"
-                  maxLength={20}
-                  placeholder="단톡방 닉네임 그대로"
-                  value={profile.userName}
-                  onChange={(e) => setProfile((p) => ({ ...p, userName: e.target.value }))}
-                  onKeyDown={(e) => e.key === "Enter" && !entered && enter()}
-                />
+                <div className="mt-1 flex gap-1.5">
+                  <input
+                    id="nick"
+                    ref={nameRef}
+                    className="field"
+                    maxLength={20}
+                    placeholder="단톡방 닉네임 그대로"
+                    value={profile.userName}
+                    onChange={(e) => setProfile((p) => ({ ...p, userName: e.target.value }))}
+                    onKeyDown={(e) => e.key === "Enter" && !entered && enter()}
+                  />
+                  <button
+                    type="button"
+                    title="귀여운 닉네임 지어 주기"
+                    aria-label="닉네임 지어 주기"
+                    onClick={() => setProfile((p) => ({ ...p, userName: randomNickname() }))}
+                    className="btn btn-line w-12 flex-none text-[18px]"
+                  >
+                    🎲
+                  </button>
+                </div>
                 <div className="mt-2 flex items-center gap-1.5">
                   <span className="text-[11px] font-bold text-sub">아바타</span>
                   {AVATAR_COLORS.map((c, i) => (
@@ -834,6 +679,191 @@ export default function RoomPage() {
               </>
             )}
           </section>
+  );
+
+  return (
+    <div className="min-h-screen">
+      <ControlBar
+        roomTitle={room?.title ?? "게으른즈 온라인"}
+        meetUrl={meetUrl}
+        startTime={startTime}
+        clock={clock}
+        phaseNow={phaseNow}
+        simulated={simulated}
+        online={onlineCount}
+        connected={connected}
+        prefs={prefs}
+        onPrefs={changePrefs}
+        demoControls={demoControls}
+        onSim={setSim}
+      />
+
+      {/* 공지 띠 */}
+      <div className="border-b-[1.5px] border-ink bg-butter text-ink">
+        <div className="mx-auto flex max-w-[1320px] items-center gap-2 px-3 py-1 font-mono text-[11.5px] font-semibold sm:px-4">
+          <div className="relative flex-1 overflow-hidden whitespace-nowrap">
+            <div className="inline-block animate-[ticker_38s_linear_infinite] pl-[100%]">{[...NOTICES, room?.title ? `지금 ${room.title} 진행 중` : ""].filter(Boolean).join("   /   ")}</div>
+          </div>
+          <button
+            type="button"
+            className="flex-none border-l-[1.5px] border-ink pl-2 hover:underline"
+            onClick={async () => {
+              if (typeof Notification === "undefined") return toast("이 브라우저는 알림을 지원하지 않아요", "info");
+              const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+              setNotifyOn(p === "granted" ? !notifyOn : false);
+              toast(p === "granted" ? (notifyOn ? "교시 알림을 껐어요" : "교시가 바뀌면 알려 드릴게요 🔔") : "브라우저 알림이 막혀 있어요. 소리·화면 알림만 울려요", "info");
+            }}
+          >
+            {notifyOn ? "교시 알림 켜짐" : "교시 알림 받기"}
+          </button>
+          <button type="button" className="flex-none border-l-[1.5px] border-ink pl-2 hover:underline" onClick={() => setGuideOpen(true)}>
+            처음 왔어요?
+          </button>
+        </div>
+      </div>
+
+      <main className="mx-auto grid max-w-[1320px] gap-4 px-3 pb-10 pt-4 sm:px-4 lg:grid-cols-[1fr_340px]">
+        {/* ---- 맵 ---- */}
+        <section className="min-w-0">
+          {!wide && <div className="mb-4">{checkinCard}</div>}
+          {phaseNow?.phase.key === "break" && (
+            <p className="mb-2 border-l-4 border-ink bg-butter px-3 py-2 text-[12.5px] font-bold text-ink">
+              ☕ 휴식 시간이에요 · 무료 Meet 60분 제한 때문에 끊겼다면 위 버튼으로 <b>재입장</b>해 주세요.
+            </p>
+          )}
+          {inviter && (
+            <p className="mb-2 flex items-center gap-2 border-l-4 border-sky bg-paper px-3 py-2 text-[12.5px] font-bold text-ink">
+              {inviter}님이 같이 앉자고 불렀어요 · 지금 {onlineCount}명 같이 있어요
+              <button type="button" className="ml-auto text-sub" onClick={() => setInviter(null)} aria-label="닫기">
+                ✕
+              </button>
+            </p>
+          )}
+          {roomNote && entered && (
+            <p className="mb-2 flex items-center gap-2 border-l-4 border-butter bg-paper px-3 py-2 text-[12.5px] font-semibold text-ink">
+              누군가 남긴 한마디 — “{roomNote.text}”
+              <button type="button" className="ml-auto text-sub" onClick={() => setRoomNote(null)} aria-label="닫기">
+                ✕
+              </button>
+            </p>
+          )}
+          <div className="mb-2 flex items-center justify-end gap-1 text-[11.5px] font-bold">
+            <span className="mr-1 text-sub">맵 보기</span>
+            {(["3d", "2d"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={prefs.view === v}
+                onClick={() => changePrefs({ ...prefs, view: v })}
+                className={
+                  prefs.view === v
+                    ? "rounded-[6px] border-[1.5px] border-ink bg-ink px-2.5 py-1 text-paper"
+                    : "rounded-[6px] border-[1.5px] border-ink/30 px-2.5 py-1 text-sub hover:border-ink"
+                }
+              >
+                {v === "3d" ? "3D" : "2D · 가벼움"}
+              </button>
+            ))}
+          </div>
+          <WorldView
+            mode={prefs.view}
+            onFail={() => {
+              toast("이 기기에서는 3D 화면이 잘 안 떠서 2D 맵으로 바꿨어요", "info");
+              changePrefs({ ...prefs, view: "2d" });
+            }}
+            theme={prefs.theme}
+            me={meAvatar}
+            seatIndex={seatIndex}
+            onSeatChange={(i) => {
+              setSeatIndex(i);
+              if (i >= 100) toast("라운지 소파에 앉았어요 ☕", "info");
+              else if (i >= 0) toast(`${i + 1}번 책상에 앉았어요 🪑`);
+            }}
+            remotesRef={remotesRef}
+            sendMove={sendMove}
+            onOpenBoard={() => setBoardOpen(true)}
+            onOpenHost={() => setHostOpen(true)}
+            onNeedName={() => {
+              toast("출석 카드에 닉네임을 적고 입장해 주세요", "info");
+              nameRef.current?.focus();
+            }}
+            onInfo={(m) => toast(m, "info")}
+            onPickAvatar={(id) => setPickId(id)}
+            online={onlineCount}
+            topInfo={`${room?.title ?? "작업실"} · 지금 ${onlineCount}명 · ${phaseNow?.phase.label ?? ""}`}
+            onFocusMode={() => setFocusOpen(true)}
+            paused={focusOpen}
+            tod={prefs.tod}
+            weather={prefs.weather}
+            powerSave={prefs.powerSave}
+            wishes={wishes}
+            lamp={lamp}
+          />
+          <RoomTabs
+            me={meAvatar ? { userName: meAvatar.userName, color: profile.color } : null}
+            roomTitle={room?.title ?? "게으른즈 온라인"}
+            roomId={room?.id ?? null}
+            today={today}
+            life={life}
+            setLife={setLife}
+            onColor={(c) => setProfile((p) => ({ ...p, color: c }))}
+            atDesk={seatIndex >= 0 && seatIndex < 100}
+            lamp={lamp}
+            onLamp={(on) => {
+              setLamp(on);
+              setSitSince(on ? Date.now() : null);
+              toast(on ? "💡 스탠드를 켰어요 · 집중 시작!" : "스탠드를 껐어요 · 잠깐 쉬어요", "info");
+            }}
+            people={people}
+            roomMinutes={roomMinutes}
+            onPick={(id) => (id === "me" ? null : setPickId(id))}
+            onSocialAll={(k) => social(k, null)}
+            inbox={inbox}
+            unread={unread}
+            onReadInbox={() => setUnread(0)}
+            roomNote={roomNote}
+            prefs={prefs}
+            onPrefs={changePrefs}
+            phaseEndLabel={phaseNow?.phase.label ?? ""}
+            phaseEndSec={phaseNow && phaseNow.phase.key !== "after" ? phaseNow.remainSec : null}
+            toast={toast}
+            onNeedName={() => {
+              toast("출석 카드에 닉네임을 적고 입장해 주세요", "info");
+              nameRef.current?.focus();
+            }}
+            onFocusMode={() => setFocusOpen(true)}
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 font-mono text-[11px] text-sub">
+            <span>책상 = 집중</span>
+            <span>라운지 = 휴식</span>
+            <span>보드 = 규칙·랭킹</span>
+            <span>단상 = 호스트 공지</span>
+            <span>쥐를 누르면 인사·커피·쪽지</span>
+          </div>
+          {!isSupabaseConfigured && (
+            <p className="mt-3 border-l-4 border-line bg-paper px-3 py-2 text-[11.5px] font-semibold leading-relaxed text-[#8A7458]">
+              데모 모드 — Supabase 키가 없어 기록은 이 브라우저에만 저장되고, 같은 브라우저의 다른 탭과만 실시간으로
+              보여요. 이웃 6명은 가상 NPC예요. 위의 <b>데모 교시 전환</b> 버튼으로 시간대를 바꿔 테스트할 수 있어요.
+            </p>
+          )}
+          <Community
+            roomId={room?.id ?? null}
+            today={today}
+            dates={dates}
+            me={mineState?.userName ?? null}
+            checkins={todayBoard}
+            refreshKey={boardKey}
+            toast={toast}
+            onNeedName={() => {
+              toast("출석 카드에 닉네임을 적고 입장해 주세요", "info");
+              nameRef.current?.focus();
+            }}
+          />
+        </section>
+
+        {/* ---- 사이드바 ---- */}
+        <aside className="space-y-4">
+          {wide && checkinCard}
 
           {mineState && today && (
             <MyDay
@@ -993,9 +1023,23 @@ export default function RoomPage() {
         )}
       </Modal>
 
+      <FocusMode
+        open={focusOpen}
+        phaseLabel={phaseNow?.phase.label ?? ""}
+        remainSec={phaseNow ? phaseNow.remainSec : null}
+        todo={checkin?.todo_text ?? profile.todoText}
+        onClose={(leaves, minutes) => {
+          setFocusOpen(false);
+          toast(
+            leaves === 0 ? `${minutes}분 동안 폰을 한 번도 안 봤어요 👏` : `${minutes}분 동안 폰 확인 ${leaves}번 · 다음엔 더 줄여 봐요`,
+            leaves === 0 ? "ok" : "info"
+          );
+        }}
+      />
+
       <Modal open={guideOpen} onClose={() => setGuideOpen(false)} title="처음 왔어요? 사용법">
         <ol className="list-decimal space-y-2 pl-5 text-[13px] font-semibold leading-relaxed">
-          <li>오른쪽에 <b>닉네임</b>과 <b>오늘 할 일 1줄</b>을 적고 <b>출석 체크</b>해요. 10:30:59까지 출석이면 지각비 0원!</li>
+          <li>출석 카드에 <b>닉네임</b>, <b>비밀번호 4자리</b>, <b>오늘 할 일 1줄</b>을 적고 <b>출석 체크</b>해요. 10:30:59까지 출석이면 지각비 0원!</li>
           <li>위의 <b>Google Meet 캠방 입장</b>으로 캠을 켜요. 무료 Meet는 60분 제한이라 11:25 휴식 때 같은 링크로 다시 들어와요.</li>
           <li>작업실에서 <b>빈자리 앉기</b>를 누르면 책상 스탠드가 켜지고 집중 시간이 쌓여요. 50분마다 기수 정원에 나무가 한 그루 자라요 🌳</li>
           <li><b>나의 하루</b>에 컨디션·오늘 목표를 적고, 끝나면 ○△×로 체크해요. 내일 첫 50분 할 일을 적어 두면 내일 아침 다시 보여 줘요.</li>
@@ -1120,4 +1164,12 @@ function ding() {
   } catch {
     /* ignore */
   }
+}
+
+/** 닉네임 지어 주기: "느긋한 시골쥐" 같은 형용사 + 이름 */
+const NICK_A = ["게으른", "느긋한", "졸린", "부지런한", "말랑한", "바삭한", "포근한", "씩씩한", "조용한", "반짝이는", "꾸준한", "엉뚱한"];
+const NICK_B = ["시골쥐", "햄찌", "다람쥐", "감자", "고구마", "붕어빵", "찹쌀떡", "연필", "공책", "머그컵", "호빵", "양말"];
+function randomNickname() {
+  const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+  return `${pick(NICK_A)} ${pick(NICK_B)}`;
 }

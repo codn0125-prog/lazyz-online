@@ -11,6 +11,7 @@ interface Props {
   onStand: () => void;
   onNeedName: () => void;
   onAutoSit?: () => void;
+  onFocusMode?: () => void;
   online?: number;
   topInfo?: string;
   mobileHint?: string;
@@ -46,6 +47,11 @@ export function WorldHud(props: Props) {
         <span className="rounded-[6px] bg-ink/75 px-2.5 py-1 font-mono text-[10.5px] text-paper/90 sm:hidden">
           {props.mobileHint ?? "탭해서 이동 / 책상 탭하면 착석"}
         </span>
+        {me && seated && props.onFocusMode && (
+          <button type="button" onClick={props.onFocusMode} className="pointer-events-auto btn btn-ink ml-auto h-10 px-3 text-[12.5px]">
+            폰 내려놓기
+          </button>
+        )}
         {me && (seated || near) && (
           <button
             type="button"

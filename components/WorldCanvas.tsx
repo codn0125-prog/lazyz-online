@@ -236,6 +236,7 @@ export function WorldCanvas(props: WorldProps) {
         onAutoSit={() => actions.current.autoSit()}
         online={props.online}
         topInfo={props.topInfo}
+        onFocusMode={props.onFocusMode}
       />
     </div>
   );

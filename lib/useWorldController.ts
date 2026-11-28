@@ -58,6 +58,10 @@ export interface WorldProps {
   wishes?: string[];
   /** 내 스탠드 */
   lamp?: boolean;
+  /** 폰 내려놓기 모드 열기 */
+  onFocusMode?: () => void;
+  /** 화면 그리기 멈춤 (폰 내려놓기 중 배터리 아끼기) */
+  paused?: boolean;
 }
 
 export const SPEED = 92; // px/s

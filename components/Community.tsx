@@ -256,7 +256,7 @@ function GoalBoard(p: Props & { rows: BoardRow[] }) {
   return (
     <Win no={1} title="오늘의 목표 보드" badge={`목표 ${withGoal}/${list.length}명`} tone="#1E1C19" defaultOpen={false}>
       {list.length === 0 ? (
-        <p className="text-[12.5px] font-semibold text-sub">아직 목표를 적은 사람이 없어요. 오른쪽 ‘나의 하루’에서 오늘 목표를 적어 보세요.</p>
+        <p className="text-[12.5px] font-semibold text-sub">아직 목표를 적은 사람이 없어요. ‘나의 하루’에서 오늘 목표를 적어 보세요.</p>
       ) : (
         <ul className="divide-y divide-dashed divide-line">
           {list.map((l) => (

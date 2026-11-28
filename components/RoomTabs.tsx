@@ -61,6 +61,7 @@ interface Props {
   phaseEndSec: number | null;
   toast: (m: string, kind?: "ok" | "info" | "warn") => void;
   onNeedName: () => void;
+  onFocusMode?: () => void;
 }
 
 export function RoomTabs(props: Props) {
@@ -296,6 +297,11 @@ function StudyPanel(
               </Chip>
             ))}
           </div>
+        )}
+        {p.onFocusMode && (
+          <button type="button" className="btn btn-ink mt-3 h-9 w-full text-[12.5px]" onClick={p.onFocusMode}>
+            폰 내려놓기 모드 · 화면은 켜 두고 남은 시간만 보여요
+          </button>
         )}
         <p className="mb-1 mt-3 text-[11.5px] font-bold text-sub">나는 지금</p>
         <div className="flex flex-wrap gap-1.5">
@@ -690,7 +696,7 @@ function MePanel(p: Props & { close: () => void }) {
             className="h-5 w-5 accent-[#FF6A2C]"
           />
         </label>
-        <p className="mt-2 text-[11.5px] font-semibold text-sub">닉네임은 오른쪽 출석 카드에서 바꿀 수 있어요.</p>
+        <p className="mt-2 text-[11.5px] font-semibold text-sub">닉네임은 출석 카드에서 바꿀 수 있어요.</p>
       </Section>
     </div>
   );

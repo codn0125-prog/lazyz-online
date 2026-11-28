@@ -72,6 +72,18 @@ export default function World3D(props: WorldProps) {
   const zoom = useRef(1);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [h, setH] = useState(560);
+  /* 전체 화면 (몰입 모드) */
+  const [immersive, setImmersive] = useState(false);
+  useEffect(() => {
+    if (!immersive) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setImmersive(false);
+    window.addEventListener("keydown", esc);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", esc);
+      document.body.style.overflow = "";
+    };
+  }, [immersive]);
   const labelEls = useRef(new Map<string, HTMLDivElement>());
   const [labels, setLabels] = useState<LabelData[]>([]);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -93,14 +105,18 @@ export default function World3D(props: WorldProps) {
   return (
     <div
       ref={wrapRef}
-      className="relative w-full overflow-hidden rounded-[10px] border border-black/10 shadow-lift"
-      style={{ height: h, background: THEMES_3D[props.theme].bg }}
+      className={cn(
+        "w-full overflow-hidden",
+        immersive ? "fixed inset-0 z-[70]" : "relative rounded-[10px] border-[1.5px] border-ink shadow-lift"
+      )}
+      style={{ height: immersive ? "100dvh" : h, background: THEMES_3D[props.theme].bg }}
     >
       <Canvas
         shadows={!mobile && !props.powerSave}
         dpr={props.powerSave ? [0.75, 1] : [1, mobile ? 1.5 : 1.75]}
         camera={{ fov: 42, near: 0.1, far: 120, position: [0, 18, 22] }}
         gl={{ antialias: !mobile && !props.powerSave, powerPreference: props.powerSave ? "low-power" : "high-performance" }}
+        frameloop={props.paused ? "never" : "always"}
         onCreated={() => setTimeout(() => setReady(true), 250)}
         aria-label="게으른즈 3D 작업실. 방향키나 WASD로 걷고, 빈 책상을 눌러 앉아요."
         role="application"
@@ -127,6 +143,15 @@ export default function World3D(props: WorldProps) {
 
       {/* 확대/축소 */}
       <div className="absolute right-2.5 top-2.5 flex flex-col gap-1">
+        <button
+          type="button"
+          aria-label={immersive ? "전체 화면 끄기" : "전체 화면으로 보기"}
+          title={immersive ? "전체 화면 끄기 (Esc)" : "전체 화면"}
+          onClick={() => setImmersive((v) => !v)}
+          className="h-8 w-8 rounded-[6px] border border-white/25 bg-ink/80 font-mono text-[13px] text-paper hover:bg-ink"
+        >
+          {immersive ? "✕" : "⛶"}
+        </button>
         {[
           { l: "＋", d: -0.15, a: "가까이" },
           { l: "－", d: 0.15, a: "멀리" },
@@ -153,6 +178,7 @@ export default function World3D(props: WorldProps) {
         onAutoSit={() => actions.current.autoSit()}
         online={props.online}
         topInfo={props.topInfo}
+        onFocusMode={props.onFocusMode}
       />
 
       {!ready && <Loading3D />}
